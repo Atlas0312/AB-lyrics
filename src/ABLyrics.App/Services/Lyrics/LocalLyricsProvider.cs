@@ -62,26 +62,83 @@ internal sealed class LocalLyricsProvider
 
     private string? FindFile(TrackInfo track)
     {
+        var files = Directory.EnumerateFiles(_libraryPath, "*.lrc").ToList();
+        if (files.Count == 0) return null;
+
+        // 1) 原样 primary
         var primary = BuildFileName(track);
-        var files = Directory.EnumerateFiles(_libraryPath, "*.lrc");
-        var hit = files.FirstOrDefault(f =>
-            string.Equals(Path.GetFileName(f), primary, StringComparison.OrdinalIgnoreCase));
-        if (hit is not null)
+        var exact = FindExact(files, primary);
+        if (exact is not null) return exact;
+
+        // 2) 原样 legacy（仅 Album 非空）
+        string? legacy = null;
+        if (!string.IsNullOrWhiteSpace(track.Album))
         {
-            return hit;
+            legacy = SanitizeFileName($"{track.Artist} - {track.Name}.lrc");
+            exact = FindExact(files, legacy);
+            if (exact is not null) return exact;
         }
 
-        // Album 非空时回退到旧模板：库里可能还有手贴的 {Artist} - {Name}.lrc。
-        // Album 为空时 primary 本身就是旧模板，无需回退。
-        if (string.IsNullOrWhiteSpace(track.Album))
+        // 3) 繁简回退：先 primary 模板变体，再 legacy 变体
+        var variantPrimary = FindBestVariantMatch(files, BuildPrimaryNameCandidates(track));
+        if (variantPrimary is not null) return variantPrimary;
+
+        if (legacy is not null)
         {
-            return null;
+            return FindBestVariantMatch(files, BuildLegacyNameCandidates(track));
         }
 
-        var legacy = SanitizeFileName($"{track.Artist} - {track.Name}.lrc");
-        return Directory.EnumerateFiles(_libraryPath, "*.lrc")
-            .FirstOrDefault(f =>
-                string.Equals(Path.GetFileName(f), legacy, StringComparison.OrdinalIgnoreCase));
+        return null;
+    }
+
+    private static string? FindExact(IReadOnlyList<string> files, string fileName)
+        => files.FirstOrDefault(f =>
+            string.Equals(Path.GetFileName(f), fileName, StringComparison.OrdinalIgnoreCase));
+
+    private static string? FindBestVariantMatch(IReadOnlyList<string> files, IEnumerable<string> candidates)
+    {
+        var set = new HashSet<string>(candidates, StringComparer.OrdinalIgnoreCase);
+        var hits = files
+            .Where(f => set.Contains(Path.GetFileName(f)))
+            .ToList();
+        if (hits.Count == 0) return null;
+        hits.Sort((a, b) =>
+            ChineseFilenameMatcher.CompareByPreference(Path.GetFileName(a), Path.GetFileName(b)));
+        return hits[0];
+    }
+
+    /// <summary>
+    /// 暴露给兄弟类复用：按 Artist/Album/Name 繁简变体展开 primary 文件名候选。
+    /// </summary>
+    internal static IEnumerable<string> BuildPrimaryNameCandidates(TrackInfo track)
+    {
+        var artists = ChineseFilenameMatcher.Variants(track.Artist);
+        var names = ChineseFilenameMatcher.Variants(track.Name);
+        var albums = string.IsNullOrWhiteSpace(track.Album)
+            ? new[] { string.Empty }
+            : ChineseFilenameMatcher.Variants(track.Album);
+
+        foreach (var artist in artists)
+        foreach (var album in albums)
+        foreach (var name in names)
+        {
+            yield return BuildFileNamePublic(new TrackInfo
+            {
+                Id = string.Empty,
+                Artist = artist,
+                Album = album,
+                Name = name,
+            });
+        }
+    }
+
+    private static IEnumerable<string> BuildLegacyNameCandidates(TrackInfo track)
+    {
+        foreach (var artist in ChineseFilenameMatcher.Variants(track.Artist))
+        foreach (var name in ChineseFilenameMatcher.Variants(track.Name))
+        {
+            yield return SanitizeFileName($"{artist} - {name}.lrc");
+        }
     }
 
     private static string BuildFileName(TrackInfo track) => BuildFileNamePublic(track);

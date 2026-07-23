@@ -257,4 +257,99 @@ public class LocalLyricsProviderTests : IDisposable
         // Album 被截断
         Assert.DoesNotContain(longAlbum, fileName);
     }
+
+    [Fact]
+    public void GetAsync_SimplifiedTrack_MatchesTraditionalFileName()
+    {
+        var provider = NewProvider();
+        var traditional = ChineseFilenameMatcher.ToTraditional("周杰伦 - 晴天.lrc");
+        File.WriteAllText(Path.Combine(_dir, traditional), "trad body");
+
+        var result = provider.GetAsync(new TrackInfo
+        {
+            Id = "cn1",
+            Artist = "周杰伦",
+            Name = "晴天",
+            Album = string.Empty,
+        }).GetAwaiter().GetResult();
+
+        Assert.NotNull(result);
+        Assert.Equal("trad body", result!.SyncedLyrics);
+    }
+
+    [Fact]
+    public void GetAsync_TraditionalTrack_MatchesSimplifiedFileName()
+    {
+        var provider = NewProvider();
+        File.WriteAllText(Path.Combine(_dir, "周杰伦 - 晴天.lrc"), "simp body");
+
+        var result = provider.GetAsync(new TrackInfo
+        {
+            Id = "cn2",
+            Artist = ChineseFilenameMatcher.ToTraditional("周杰伦"),
+            Name = ChineseFilenameMatcher.ToTraditional("晴天"),
+            Album = string.Empty,
+        }).GetAwaiter().GetResult();
+
+        Assert.NotNull(result);
+        Assert.Equal("simp body", result!.SyncedLyrics);
+    }
+
+    [Fact]
+    public void GetAsync_BothScriptsPresent_PrefersSimplifiedFileName()
+    {
+        var provider = NewProvider();
+        var simp = "周杰伦 - 晴天.lrc";
+        var trad = ChineseFilenameMatcher.ToTraditional(simp);
+        File.WriteAllText(Path.Combine(_dir, simp), "simp body");
+        File.WriteAllText(Path.Combine(_dir, trad), "trad body");
+
+        var result = provider.GetAsync(new TrackInfo
+        {
+            Id = "cn3",
+            Artist = "周杰伦",
+            Name = "晴天",
+            Album = string.Empty,
+        }).GetAwaiter().GetResult();
+
+        Assert.NotNull(result);
+        Assert.Equal("simp body", result!.SyncedLyrics);
+    }
+
+    [Fact]
+    public void GetAsync_WithAlbum_LegacyTraditionalFallback()
+    {
+        var provider = NewProvider();
+        var legacyTrad = ChineseFilenameMatcher.ToTraditional("周杰伦 - 晴天.lrc");
+        File.WriteAllText(Path.Combine(_dir, legacyTrad), "legacy trad");
+
+        var result = provider.GetAsync(new TrackInfo
+        {
+            Id = "cn4",
+            Artist = "周杰伦",
+            Name = "晴天",
+            Album = "范特西",
+        }).GetAwaiter().GetResult();
+
+        Assert.NotNull(result);
+        Assert.Equal("legacy trad", result!.SyncedLyrics);
+    }
+
+    [Fact]
+    public void ImportAsync_StillUsesRawMetadataFileName()
+    {
+        var provider = NewProvider();
+        var source = Path.Combine(_dir, "source.lrc");
+        File.WriteAllText(source, "x");
+
+        provider.ImportAsync(source, new TrackInfo
+        {
+            Id = "cn5",
+            Artist = "周杰伦",
+            Name = "晴天",
+            Album = string.Empty,
+        }).GetAwaiter().GetResult();
+
+        Assert.True(File.Exists(Path.Combine(_dir, "周杰伦 - 晴天.lrc")));
+    }
 }
