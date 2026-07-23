@@ -158,4 +158,61 @@ public class LocalLyricsSearchProviderTests : IDisposable
 
         Assert.Equal(123456, results[0].DurationMs);
     }
+
+    [Fact]
+    public void Search_Fuzzy_SimplifiedQuery_MatchesTraditionalFile()
+    {
+        var trad = ChineseFilenameMatcher.ToTraditional("周杰伦 - 晴天.lrc");
+        WriteFile(trad, "trad body");
+
+        var results = NewProvider().Search(new TrackInfo
+        {
+            Id = "s1",
+            Artist = "周杰伦",
+            Name = "晴天",
+            Album = "范特西",
+        });
+
+        Assert.Contains(results, c => c.SyncedLyrics == "trad body");
+    }
+
+    [Fact]
+    public void Search_BothScripts_OrdersSimplifiedBeforeTraditional()
+    {
+        var simp = "周杰伦 - 晴天.lrc";
+        var trad = ChineseFilenameMatcher.ToTraditional(simp);
+        WriteFile(simp, "simp");
+        WriteFile(trad, "trad");
+
+        var results = NewProvider().Search(new TrackInfo
+        {
+            Id = "s2",
+            Artist = "周杰伦",
+            Name = "晴天",
+            Album = string.Empty,
+        });
+
+        Assert.True(results.Count >= 2);
+        var simpIdx = results.ToList().FindIndex(c => c.SyncedLyrics == "simp");
+        var tradIdx = results.ToList().FindIndex(c => c.SyncedLyrics == "trad");
+        Assert.True(simpIdx >= 0 && tradIdx >= 0);
+        Assert.True(simpIdx < tradIdx);
+    }
+
+    [Fact]
+    public void Search_PrimaryVariant_FindsTraditionalAlbumNamedFile()
+    {
+        var trad = ChineseFilenameMatcher.ToTraditional("周杰伦 - 范特西 - 晴天.lrc");
+        WriteFile(trad, "album trad");
+
+        var results = NewProvider().Search(new TrackInfo
+        {
+            Id = "s3",
+            Artist = "周杰伦",
+            Name = "晴天",
+            Album = "范特西",
+        });
+
+        Assert.Contains(results, c => c.SyncedLyrics == "album trad");
+    }
 }
