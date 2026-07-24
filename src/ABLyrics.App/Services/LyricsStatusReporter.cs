@@ -1,0 +1,63 @@
+using System;
+
+namespace ABLyrics.App.Services;
+
+/// <summary>
+/// 歌词加载步骤的状态机。coordinator 在 LoadLyricsAsync 各分支调用，
+/// UI 订阅事件决定何时启动/取消 2 秒自动清空计时器。
+/// 不持有 Dispatcher —— 纯状态机，便于单测。
+/// </summary>
+public sealed class LyricsStatusReporter
+{
+    public string StatusText { get; private set; } = string.Empty;
+    public LyricsStatusState StatusState { get; private set; } = LyricsStatusState.None;
+
+    public event Action? LoadingStarted;
+    public event Action? LoadingSucceeded;
+    public event Action? LoadingFailed;
+
+    public void BeginLoading(string source)
+    {
+        StatusText = $"正在尝试 {source}…";
+        StatusState = LyricsStatusState.Loading;
+        LoadingStarted?.Invoke();
+    }
+
+    public void MarkSuccess()
+    {
+        // 保留当前 StatusText（一般是 "正在尝试 X..."），仅切换状态
+        StatusState = LyricsStatusState.Success;
+        LoadingSucceeded?.Invoke();
+    }
+
+    public void MarkFailure(string source)
+    {
+        StatusText = ResolveFailureText(source);
+        StatusState = LyricsStatusState.Failure;
+        LoadingFailed?.Invoke();
+    }
+
+    public void Clear()
+    {
+        StatusText = string.Empty;
+        StatusState = LyricsStatusState.None;
+    }
+
+    private static string ResolveFailureText(string source) => source switch
+    {
+        "LRCLIB" => "lrclib 未找到歌词",
+        "Netease" => "Netease 未找到歌词",
+        "Local" => "本地未找到歌词",
+        "Final" => "暂无歌词",
+        "Override" => "覆盖项源暂不可用，请稍候重试",
+        _ => $"{source} 未找到歌词",
+    };
+}
+
+public enum LyricsStatusState
+{
+    None,
+    Loading,
+    Success,
+    Failure,
+}
