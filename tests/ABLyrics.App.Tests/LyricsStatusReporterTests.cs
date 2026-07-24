@@ -111,6 +111,16 @@ public class LyricsStatusReporterTests
     }
 
     [Fact]
+    public void MarkFailure_UnknownSource_UsesFallbackPattern()
+    {
+        var r = new LyricsStatusReporter();
+        r.MarkFailure("Spotify");
+
+        Assert.Equal("Spotify 未找到歌词", r.StatusText);
+        Assert.Equal(LyricsStatusState.Failure, r.StatusState);
+    }
+
+    [Fact]
     public void BeginLoading_FiresLoadingStartedEvent()
     {
         var r = new LyricsStatusReporter();
