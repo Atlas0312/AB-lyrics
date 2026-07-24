@@ -168,6 +168,39 @@ public class LrcLibClientSearchTests
     }
 
     [Fact]
+    public void TrackNameKey_Traditional_NormalizesToSimplified()
+    {
+        Assert.Equal("悠长假期", LrcLibClient.TrackNameKey("悠長假期"));
+        Assert.Equal("悠长假期", LrcLibClient.TrackNameKey("悠長假期（专辑同名曲）"));
+    }
+
+    [Fact]
+    public async Task SearchAsync_FiltersOutDifferentTrackNamesOnSameAlbum()
+    {
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.OK, """
+            [
+              { "id": 1, "trackName": "悠长假期", "artistName": "陈粒", "albumName": "悠长假期",
+                "duration": 279.0, "syncedLyrics": "[00:01.00] right", "plainLyrics": "right" },
+              { "id": 2, "trackName": "实用音乐", "artistName": "陈粒", "albumName": "悠长假期",
+                "duration": 267.0, "syncedLyrics": "[00:01.00] wrong", "plainLyrics": "wrong" },
+              { "id": 3, "trackName": "早上好", "artistName": "陈粒", "albumName": "悠长假期",
+                "duration": 224.0, "syncedLyrics": "[00:01.00] wrong2", "plainLyrics": "wrong2" }
+            ]
+            """);
+        var client = NewClient(handler);
+
+        // 繁体元数据：查询应 t2s，且只保留曲名键=悠长假期 的条目
+        var hits = await client.SearchAsync("悠長假期", "陳粒", "悠長假期", CancellationToken.None);
+
+        var hit = Assert.Single(hits);
+        Assert.Equal(1, hit.Id);
+        Assert.Equal("悠长假期", hit.TrackName);
+        Assert.Contains(Uri.EscapeDataString("悠长假期"), handler.LastQuery ?? "");
+        Assert.Contains(Uri.EscapeDataString("陈粒"), handler.LastQuery ?? "");
+    }
+
+    [Fact]
     public async Task SearchAsync_DurationSecondsConvertedToMs()
     {
         var handler = new StubHandler();

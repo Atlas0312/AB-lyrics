@@ -162,6 +162,7 @@ public sealed class LyricsService : ILyricsService
         }
 
         // 精确 get 未命中 synced（404 / plain-only）：改走官网同款 q= 搜索，按时长取最近 synced。
+        // SearchAsync 已 t2s 查询并按曲名键过滤，避免同专辑其它曲（如「实用音乐」）被时长凑近误选。
         var hits = await _lrcLibClient
             .SearchAsync(track.Name, track.Artist, track.Album, cancellationToken)
             .ConfigureAwait(false);

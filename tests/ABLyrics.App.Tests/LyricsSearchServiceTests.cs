@@ -193,7 +193,7 @@ public class LyricsSearchServiceTests : IDisposable
 
         var c = Assert.Single(candidates);
         Assert.Equal("LRCLIB", c.Source);
-        Assert.Equal("Album X · 3:20", c.Label);
+        Assert.Equal("Song · Album X · 3:20", c.Label);
         Assert.Equal(200_000, c.DurationMs);
         Assert.Equal("[00:01.00] lyric", c.SyncedLyrics);
         Assert.Equal("lyric", c.PlainLyrics);
@@ -217,7 +217,7 @@ public class LyricsSearchServiceTests : IDisposable
         var candidates = await service.SearchAsync(Track(durationMs: 65_000), "LRCLIB", CancellationToken.None);
 
         var c = Assert.Single(candidates);
-        Assert.Equal("1:05", c.Label);
+        Assert.Equal("Song · 1:05", c.Label);
     }
 
     /// <summary>

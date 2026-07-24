@@ -57,4 +57,20 @@ public class ChineseFilenameMatcherTests
     {
         Assert.False(ChineseFilenameMatcher.FuzzyMatch("其他歌手 - 晴天.lrc", "周杰伦", "晴天"));
     }
+
+    [Fact]
+    public void FuzzyMatch_TitleEqualsAlbum_DoesNotMatchOtherAlbumTracks()
+    {
+        // 曲名与专辑同名时，旧逻辑用整文件名 Contains，会误中同专其它曲
+        Assert.False(ChineseFilenameMatcher.FuzzyMatch(
+            "陈粒 - 悠长假期 - 实用音乐.lrc", "陈粒", "悠长假期"));
+        Assert.True(ChineseFilenameMatcher.FuzzyMatch(
+            "陈粒 - 悠长假期 - 悠长假期.lrc", "陈粒", "悠长假期"));
+    }
+
+    [Fact]
+    public void FuzzyMatch_NonStandardDash_StillUsesSubstring()
+    {
+        Assert.True(ChineseFilenameMatcher.FuzzyMatch("Artist-Song.lrc", "Artist", "Song"));
+    }
 }

@@ -36,6 +36,11 @@ internal sealed class LrcLibClient
         double? durationSeconds,
         CancellationToken cancellationToken = default)
     {
+        // Spotify 常给繁体元数据；LRCLIB 简体条目更常有 synced。查询前统一 t2s。
+        trackName = LyricsTextNormalizer.Normalize(trackName) ?? trackName;
+        artistName = LyricsTextNormalizer.Normalize(artistName) ?? artistName;
+        albumName = LyricsTextNormalizer.Normalize(albumName) ?? albumName;
+
         var query = $"get?track_name={Uri.EscapeDataString(trackName)}&artist_name={Uri.EscapeDataString(artistName)}";
         if (!string.IsNullOrWhiteSpace(albumName))
         {
@@ -94,6 +99,8 @@ internal sealed class LrcLibClient
     {
         // albumName 保留参数以兼容调用方，但不参与 q= 构造（字段级 album 过滤过严）。
         _ = albumName;
+        trackName = LyricsTextNormalizer.Normalize(trackName) ?? trackName;
+        artistName = LyricsTextNormalizer.Normalize(artistName) ?? artistName;
         var q = BuildSearchQuery(trackName, artistName);
         if (string.IsNullOrWhiteSpace(q))
         {
@@ -101,7 +108,7 @@ internal sealed class LrcLibClient
         }
 
         var query = $"search?q={Uri.EscapeDataString(q)}";
-
+        var wantedKey = TrackNameKey(trackName);
 
         try
         {
@@ -124,6 +131,13 @@ internal sealed class LrcLibClient
             foreach (var item in items)
             {
                 if (item is null) continue;
+                // q= 常带回同专辑其它曲；曲名（t2s + 去后缀）不一致的直接丢掉。
+                if (!string.IsNullOrEmpty(wantedKey)
+                    && !string.Equals(TrackNameKey(item.TrackName), wantedKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 hits.Add(new LrcLibSearchHit(
                     Id: item.Id,
                     TrackName: item.TrackName ?? string.Empty,
@@ -151,7 +165,23 @@ internal sealed class LrcLibClient
     /// </summary>
     internal static string BuildSearchQuery(string trackName, string? artistName)
     {
-        var core = (trackName ?? string.Empty).Trim();
+        var core = TrackNameKey(trackName);
+        if (core.Length == 0) return string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(artistName) && ContainsCjk(artistName))
+        {
+            return $"{core} {artistName.Trim()}";
+        }
+
+        return core;
+    }
+
+    /// <summary>
+    /// 曲名比对键：去 " - " / 括号后缀，再由调用方保证已 t2s（或此处再 Normalize）。
+    /// </summary>
+    internal static string TrackNameKey(string? trackName)
+    {
+        var core = LyricsTextNormalizer.Normalize(trackName) ?? (trackName ?? string.Empty).Trim();
         if (core.Length == 0) return string.Empty;
 
         var dash = core.IndexOf(" - ", StringComparison.Ordinal);
@@ -164,11 +194,6 @@ internal sealed class LrcLibClient
         if (paren > 0)
         {
             core = core[..paren].Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(artistName) && ContainsCjk(artistName))
-        {
-            return $"{core} {artistName.Trim()}";
         }
 
         return core;

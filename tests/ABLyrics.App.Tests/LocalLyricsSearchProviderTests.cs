@@ -215,4 +215,24 @@ public class LocalLyricsSearchProviderTests : IDisposable
 
         Assert.Contains(results, c => c.SyncedLyrics == "album trad");
     }
+
+    [Fact]
+    public void Search_TitleEqualsAlbum_DoesNotListOtherAlbumTracks()
+    {
+        WriteFile("陈粒 - 悠长假期 - 悠长假期.lrc", "title");
+        WriteFile("陈粒 - 悠长假期 - 实用音乐.lrc", "other");
+        WriteFile("陈粒 - 悠长假期 - 早上好.lrc", "other2");
+
+        var results = NewProvider().Search(new TrackInfo
+        {
+            Id = "s4",
+            Artist = "陈粒",
+            Name = "悠长假期",
+            Album = "悠长假期",
+        });
+
+        Assert.Contains(results, c => c.SyncedLyrics == "title");
+        Assert.DoesNotContain(results, c => c.SyncedLyrics == "other");
+        Assert.DoesNotContain(results, c => c.SyncedLyrics == "other2");
+    }
 }

@@ -99,6 +99,7 @@ internal sealed class LyricsSearchService : ILyricsSearchService
                 Origin = new CandidateOrigin.Lrclib(hit.Id),
             });
         }
+
         return result;
     }
 
@@ -214,9 +215,12 @@ internal sealed class LyricsSearchService : ILyricsSearchService
 
     private static string BuildLrclibLabel(LrcLibSearchHit hit)
     {
-        var hasAlbum = !string.IsNullOrWhiteSpace(hit.AlbumName);
+        // 必须带曲名：同专辑多曲搜索时若只显示专辑名，会把「早上好/实用音乐」误看成同名曲版本。
+        var track = string.IsNullOrWhiteSpace(hit.TrackName) ? "LRCLIB" : hit.TrackName;
         var dur = FormatDuration(hit.DurationMs);
-        return hasAlbum ? $"{hit.AlbumName} · {dur}" : dur;
+        return string.IsNullOrWhiteSpace(hit.AlbumName)
+            ? $"{track} · {dur}"
+            : $"{track} · {hit.AlbumName} · {dur}";
     }
 
     private static string FormatDuration(int durationMs)

@@ -1,7 +1,7 @@
+using System.IO;
 using OpenccNetLib;
 
 namespace ABLyrics.App.Services.Lyrics;
-
 /// <summary>
 /// 本地歌词文件名繁简兼容：生成 t2s/s2t 变体，并提供多命中偏好比较与模糊子串判定。
 /// </summary>
@@ -36,14 +36,44 @@ internal static class ChineseFilenameMatcher
     }
 
     /// <summary>
-    /// 文件名是否同时包含 Artist 与 Name（大小写不敏感），任一方可用繁简变体命中。
+    /// 模糊匹配：Artist 对首段、Name 对末段（标准 "A - B" / "A - Album - B"）。
+    /// 禁止用整串 Contains——曲名=专辑名时会把同专其它曲一并命中。
+    /// 无 " - " 分隔的非标准名（如 Artist-Song.lrc）仍回退整串子串。
     /// </summary>
     public static bool FuzzyMatch(string fileName, string artist, string name)
     {
         if (string.IsNullOrEmpty(artist) || string.IsNullOrEmpty(name)) return false;
-        var lower = fileName.ToLowerInvariant();
+
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        if (string.IsNullOrEmpty(stem)) stem = fileName;
+
+        var parts = stem.Split(" - ", StringSplitOptions.None);
+        if (parts.Length >= 2)
+        {
+            return SegmentMatches(parts[0], artist) && SegmentMatches(parts[^1], name);
+        }
+
+        var lower = stem.ToLowerInvariant();
         return Variants(artist).Any(a => lower.Contains(a.ToLowerInvariant()))
             && Variants(name).Any(n => lower.Contains(n.ToLowerInvariant()));
+    }
+
+    private static bool SegmentMatches(string segment, string query)
+    {
+        foreach (var q in Variants(query))
+        {
+            var qLower = q.ToLowerInvariant();
+            foreach (var s in Variants(segment))
+            {
+                var sLower = s.ToLowerInvariant();
+                if (sLower == qLower || sLower.Contains(qLower))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // 0=明确简体, 1=明确繁体, 2=中性（ASCII / 混排 / 繁简同形）
