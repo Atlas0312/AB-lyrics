@@ -24,3 +24,6 @@ appsettings.*.local.json
 
 # Worktrees (isolated dev branches)
 .worktrees/
+
+# Git worktrees
+.worktrees/
