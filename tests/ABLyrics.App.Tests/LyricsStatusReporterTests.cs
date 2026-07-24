@@ -156,4 +156,16 @@ public class LyricsStatusReporterTests
 
         Assert.Equal(1, fired);
     }
+
+    [Fact]
+    public void SetError_SetsTextAndFailureState()
+    {
+        var r = new LyricsStatusReporter();
+        var fired = 0;
+        r.LoadingFailed += () => fired++;
+        r.SetError("Spotify 限流中");
+        Assert.Equal("Spotify 限流中", r.StatusText);
+        Assert.Equal(LyricsStatusState.Failure, r.StatusState);
+        Assert.Equal(1, fired);
+    }
 }

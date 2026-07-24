@@ -43,6 +43,17 @@ public sealed class LyricsStatusReporter
         StatusState = LyricsStatusState.None;
     }
 
+    /// <summary>
+    /// 非加载路径（如 Spotify 限流、未配置播放源）设置错误提示，
+    /// 视为 Failure 态但不参与 2 秒自动清空逻辑（由 UI 自行决定保留）。
+    /// </summary>
+    public void SetError(string text)
+    {
+        StatusText = text;
+        StatusState = LyricsStatusState.Failure;
+        LoadingFailed?.Invoke();
+    }
+
     private static string ResolveFailureText(string source) => source switch
     {
         "LRCLIB" => "lrclib 未找到歌词",

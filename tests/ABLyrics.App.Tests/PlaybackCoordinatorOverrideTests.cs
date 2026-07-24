@@ -370,7 +370,7 @@ public class PlaybackCoordinatorOverrideTests
         Assert.True(coordinator.IsLyricsActive,
             "ApplyCandidateAsync 后，IsLyricsActive 应立刻为 true（progressMs 命中候选行）");
         Assert.Equal("确认后立刻显示", coordinator.CurrentLine);
-        Assert.Equal(string.Empty, coordinator.StatusText);
+        Assert.Equal("正在尝试 Local…", coordinator.StatusText);
 
         // 关键断言 #2：主引擎真实持有候选歌词内容
         var frameBefore = engine.GetFrame(0);

@@ -27,7 +27,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private IPlaybackSource? _activePlaybackSource;
     private string _lyricsActiveSource = string.Empty;
-    private string _statusText = "未配置播放来源";
+    private readonly LyricsStatusReporter _statusReporter = new();
     private string _trackTitle = string.Empty;
     private string _artistName = string.Empty;
     private string _currentLine = string.Empty;
@@ -81,16 +81,33 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
         _syncOffsetMs = Math.Clamp(displaySettings?.Current.SyncOffsetMs ?? 150, 0, 500);
 
+        _statusReporter.LoadingStarted += () => StatusLoadingStarted?.Invoke();
+        _statusReporter.LoadingSucceeded += () => StatusLoadingSucceeded?.Invoke();
+        _statusReporter.LoadingFailed += () => StatusLoadingFailed?.Invoke();
+
         _timer = new System.Timers.Timer(PollIntervalMs);
         _timer.Elapsed += async (_, _) => await PollAsync().ConfigureAwait(false);
         _timer.AutoReset = true;
     }
 
-    public string StatusText
-    {
-        get => _statusText;
-        private set => SetField(ref _statusText, value);
-    }
+    /// <summary>
+    /// 转发到 <see cref="LyricsStatusReporter"/>。外部读：UI 绑定；
+    /// 写路径只能通过 <see cref="StatusReporter"/> 调用（BeginLoading/MarkSuccess/MarkFailure/Clear/SetError）。
+    /// </summary>
+    public string StatusText => _statusReporter.StatusText;
+
+    /// <summary>暴露 reporter 供外部（LyricsHostLifecycle 等）调度 2 秒清空 / 读取状态。</summary>
+    public LyricsStatusReporter StatusReporter => _statusReporter;
+
+    /// <summary>当前歌词状态枚举（None/Loading/Success/Failure）。</summary>
+    public LyricsStatusState StatusState => _statusReporter.StatusState;
+
+    /// <summary>加载链路开始（reporter 已切到 Loading）。供 UI 启动自动清空倒计时。</summary>
+    public event Action? StatusLoadingStarted;
+    /// <summary>加载链路成功（reporter 已切到 Success，文本保留 2 秒）。</summary>
+    public event Action? StatusLoadingSucceeded;
+    /// <summary>加载链路失败（reporter 已切到 Failure，文本保留不自动清空）。</summary>
+    public event Action? StatusLoadingFailed;
 
     public string TrackTitle
     {
@@ -331,7 +348,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         if (_activePlaybackSource is null) return false;
         if (!_activePlaybackSource.IsAvailable)
         {
-            StatusText = $"来源不可用：{_activePlaybackSource.DisplayName}";
+            _statusReporter.SetError($"来源不可用：{_activePlaybackSource.DisplayName}");
             return false;
         }
 
@@ -340,18 +357,18 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             var restored = await _activePlaybackSource.TryRestoreSessionAsync().ConfigureAwait(false);
             if (!restored)
             {
-                StatusText = $"请先连接 {_activePlaybackSource.DisplayName}";
+                _statusReporter.SetError($"请先连接 {_activePlaybackSource.DisplayName}");
                 SourceStateChanged?.Invoke();
                 return false;
             }
 
-            StatusText = $"已连接 {_activePlaybackSource.DisplayName}";
+            _statusReporter.SetError($"已连接 {_activePlaybackSource.DisplayName}");
             SourceStateChanged?.Invoke();
             return true;
         }
         catch
         {
-            StatusText = $"请先连接 {_activePlaybackSource.DisplayName}";
+            _statusReporter.SetError($"请先连接 {_activePlaybackSource.DisplayName}");
             return false;
         }
     }
@@ -361,7 +378,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         // Spotify 这类走 OAuth 的 source，refresh_token 被撤销或长期未活动后会触发。
         // 必须立即停止轮询，否则 PollAsync 会以每 800 ms 一次的频率继续打 401。
         Stop();
-        StatusText = reason;
+        _statusReporter.SetError(reason);
         SourceStateChanged?.Invoke();
     }
 
@@ -383,7 +400,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         if (next is null)
         {
             _activePlaybackSource = null;
-            StatusText = "未知播放来源";
+            _statusReporter.SetError("未知播放来源");
             SourceStateChanged?.Invoke();
             return;
         }
@@ -391,7 +408,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         if (!next.IsAvailable)
         {
             _activePlaybackSource = next;
-            StatusText = $"来源不可用：{next.DisplayName}";
+            _statusReporter.SetError($"来源不可用：{next.DisplayName}");
             SourceStateChanged?.Invoke();
             return;
         }
@@ -401,7 +418,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         try
         {
             await next.ConnectAsync().ConfigureAwait(false);
-            StatusText = $"已连接 {next.DisplayName}";
+            _statusReporter.SetError($"已连接 {next.DisplayName}");
             Start();
         }
         catch (Exception ex)
@@ -409,7 +426,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             _activePlaybackSource = previous;
             DetachActiveSourceEvents(next);
             AttachActiveSourceEvents(previous);
-            StatusText = $"连接 {next.DisplayName} 失败：{ex.Message}";
+            _statusReporter.SetError($"连接 {next.DisplayName} 失败：{ex.Message}");
         }
 
         SourceStateChanged?.Invoke();
@@ -448,16 +465,16 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     {
         if (_activePlaybackSource is null || !_activePlaybackSource.IsConnected)
         {
-            StatusText = _activePlaybackSource is null
+            _statusReporter.SetError(_activePlaybackSource is null
                 ? "未配置播放来源"
-                : $"请先连接 {_activePlaybackSource.DisplayName}";
+                : $"请先连接 {_activePlaybackSource.DisplayName}");
             return;
         }
 
         if (!_timer.Enabled)
         {
             _timer.Start();
-            StatusText = "正在监听播放…";
+            _statusReporter.SetError("正在监听播放…");
         }
 
         // 立即拉一次，避免首屏空等一个 Poll 周期。
@@ -567,9 +584,14 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         var track = SnapshotCurrentTrack();
 
         var flashed = false;
+        // reporter.BeginLoading 与 LoadingFlash 独立：UI 闪烁与否不能影响文案状态机推进，
+        // 否则 FlashOnLoading=false 时 success 后文本仍停留在上一次的状态，事件不发。
+        // initialSource 尽量用请求里能知道的真实源（OverrideOrigin / ExplicitCandidate.Source），
+        // 避免出现“正在尝试 LRCLIB…”但实际在加载本地 LRC 的误导。
+        var initialSource = ResolveInitialSourceName(request);
+        _statusReporter.BeginLoading(initialSource);
         if (request.FlashOnLoading && ShouldFlashFor(request))
         {
-            StatusText = BuildLoadingMessage(request);
             LoadingFlash?.Invoke();
             flashed = true;
         }
@@ -581,7 +603,26 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             ApplyCandidateToEngine(candidate, track.DurationMs);
             _overrideCandidate = candidate;
             LyricsSource = ResolveLyricsSource(candidate, request);
-            StatusText = ResolveFinalStatusText(candidate, request);
+            if (candidate is not null)
+            {
+                _statusReporter.MarkSuccess();
+            }
+            else
+            {
+                if (request.Source == LyricsLoadSource.OverrideOnly
+                    || (request.Source == LyricsLoadSource.Default && request.FailurePolicy == LyricsLoadFailurePolicy.PreserveOverride))
+                {
+                    _statusReporter.MarkFailure("Override");
+                }
+                else if (request.Source == LyricsLoadSource.ExplicitSource)
+                {
+                    _statusReporter.MarkFailure(request.ExplicitSourceName ?? "Final");
+                }
+                else
+                {
+                    _statusReporter.MarkFailure("Final");
+                }
+            }
 
             if (request.PromptLocalMissing
                 && request.Source == LyricsLoadSource.ExplicitSource
@@ -621,13 +662,6 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         _ => true,
     };
 
-    private static string BuildLoadingMessage(LyricsLoadRequest request) => request.Source switch
-    {
-        LyricsLoadSource.ExplicitSource => $"正在尝试 {request.ExplicitSourceName}…",
-        LyricsLoadSource.Default => "正在尝试 LRCLIB…",
-        _ => "正在加载歌词…",
-    };
-
     private async Task<LyricsCandidate?> ResolveCandidateAsync(TrackInfo track, LyricsLoadRequest request)
     {
         switch (request.Source)
@@ -661,7 +695,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
                         {
                             return NormalizeCandidate(candidate);
                         }
-                        // PreserveOverride：override 失败保留状态，不回退；由 ResolveFinalStatusText 提示。
+                        // PreserveOverride：override 失败保留状态，不回退；由 LyricsStatusReporter.MarkFailure("Override") 提示。
                         if (request.FailurePolicy == LyricsLoadFailurePolicy.PreserveOverride)
                         {
                             return null;
@@ -711,19 +745,24 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         };
     }
 
-    private string ResolveFinalStatusText(LyricsCandidate? candidate, LyricsLoadRequest request)
+    private static string ResolveInitialSourceName(LyricsLoadRequest request) => request.Source switch
     {
-        if (candidate is not null) return string.Empty;
-
-        // override 失败且策略是保留 → 显式提示，避免看起来像"暂无歌词"。
-        if (request.Source == LyricsLoadSource.OverrideOnly
-            || (request.Source == LyricsLoadSource.Default && request.FailurePolicy == LyricsLoadFailurePolicy.PreserveOverride))
+        LyricsLoadSource.ExplicitSource => request.ExplicitSourceName ?? "LRCLIB",
+        // OverrideOnly：override origin 可以推断出本地文件 / 在线源，优先于默认 LRCLIB。
+        LyricsLoadSource.OverrideOnly => request.OverrideOrigin switch
         {
-            return "覆盖项源暂不可用，请稍候重试";
-        }
-
-        return "暂无歌词";
-    }
+            CandidateOrigin.Local => "Local",
+            CandidateOrigin.Lrclib => "LRCLIB",
+            CandidateOrigin.Netease => "Netease",
+            _ => "LRCLIB",
+        },
+        // ExplicitCandidate：用户已确认的候选，其 source 已知。
+        LyricsLoadSource.ExplicitCandidate => string.IsNullOrWhiteSpace(request.ExplicitCandidate?.Source)
+            ? "LRCLIB"
+            : request.ExplicitCandidate!.Source,
+        LyricsLoadSource.Default => "LRCLIB",
+        _ => "LRCLIB",
+    };
 
     private void TriggerLocalMissingPrompt(TrackInfo track)
     {
@@ -756,9 +795,9 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             if (_activePlaybackSource is null || !_activePlaybackSource.IsConnected)
             {
                 Stop();
-                StatusText = _activePlaybackSource is null
+                _statusReporter.SetError(_activePlaybackSource is null
                     ? "未配置播放来源"
-                    : $"请先连接 {_activePlaybackSource.DisplayName}";
+                    : $"请先连接 {_activePlaybackSource.DisplayName}");
                 return;
             }
 
@@ -774,7 +813,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
                 ClearLyrics();
                 TrackTitle = string.Empty;
                 ArtistName = string.Empty;
-                StatusText = "未在播放";
+                _statusReporter.Clear();
                 return;
             }
 
@@ -802,11 +841,11 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             {
                 // 限流后冷却 60s，避免继续打 currently-playing。
                 _rateLimitedUntil = DateTimeOffset.UtcNow.AddSeconds(60);
-                StatusText = "Spotify 限流中，60 秒后重试";
+                _statusReporter.SetError("Spotify 限流中，60 秒后重试");
             }
             else
             {
-                StatusText = ex.Message;
+                _statusReporter.SetError(ex.Message);
             }
         }
         finally
@@ -875,6 +914,11 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     {
         CandidatePickerRequested?.Invoke();
     }
+
+    /// <summary>
+    /// 强制清空状态栏文本（不切状态机状态）。UI 宿主 (LyricsHostLifecycle) 的 2 秒倒计时到期时调用。
+    /// </summary>
+    public void ClearStatusText() => _statusReporter.Clear();
 
     /// <summary>
     /// 用户在候选窗口里点了 [确认]：立即把指定候选喂入主引擎并持久化为覆盖项。
@@ -953,7 +997,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private void ResetDisplay(string status)
     {
-        StatusText = status;
+        _statusReporter.SetError(status);
         TrackTitle = string.Empty;
         ArtistName = string.Empty;
         LyricsSource = string.Empty;

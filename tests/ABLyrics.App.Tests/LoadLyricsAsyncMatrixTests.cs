@@ -195,7 +195,7 @@ public class LoadLyricsAsyncMatrixTests
         });
 
         Assert.Equal("Local", coordinator.LyricsSource);
-        Assert.Equal(string.Empty, coordinator.StatusText);
+        Assert.Equal("正在尝试 Local…", coordinator.StatusText);
         Assert.Equal(0, lyrics.FetchLyricsCallCount);
 
         var frame = GetEngine(coordinator).GetFrame(1600);
@@ -266,7 +266,7 @@ public class LoadLyricsAsyncMatrixTests
         });
 
         Assert.Equal("LRCLIB", coordinator.LyricsSource);
-        Assert.Equal(string.Empty, coordinator.StatusText);
+        Assert.Equal("正在尝试 LRCLIB…", coordinator.StatusText);
         Assert.Equal(1, lyrics.FetchLyricsCallCount);
         Assert.Equal(0, lyrics.FetchCandidateCallCount);
     }
@@ -325,7 +325,7 @@ public class LoadLyricsAsyncMatrixTests
 
         Assert.Equal(1, raised);
         Assert.Equal(2, lyrics.FetchFromSourceCallCount);
-        Assert.Equal("暂无歌词", coordinator.StatusText);
+        Assert.Equal("本地未找到歌词", coordinator.StatusText);
         Assert.Equal("Local", coordinator.LyricsSource);
     }
 
@@ -360,7 +360,7 @@ public class LoadLyricsAsyncMatrixTests
         });
 
         Assert.Equal("Local", coordinator.LyricsSource);
-        Assert.Equal(string.Empty, coordinator.StatusText);
+        Assert.Equal("正在尝试 Local…", coordinator.StatusText);
         Assert.True(coordinator.IsLyricsActive);
         Assert.Equal("确认后立刻显示", coordinator.CurrentLine);
         Assert.NotEmpty(progressEvents);
@@ -400,7 +400,7 @@ public class LoadLyricsAsyncMatrixTests
 
         Assert.Equal(1, flashCount);
         Assert.Equal("LRCLIB", coordinator.LyricsSource);
-        Assert.Equal(string.Empty, coordinator.StatusText);
+        Assert.Equal("正在尝试 LRCLIB…", coordinator.StatusText);
     }
 
     [Fact]
@@ -433,5 +433,105 @@ public class LoadLyricsAsyncMatrixTests
 
         Assert.Equal(0, flashCount);
         Assert.Equal("Local", coordinator.LyricsSource);
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Status reporter 事件 + 文案（Task 2 接入 LyricsStatusReporter）
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Default_NoOverride_FetchSuccess_RaisesStatusSuccessEvent()
+    {
+        var lyrics = new FakeLyricsService
+        {
+            DefaultFetchResult = SyncedCandidate("LRCLIB", "在线行", new CandidateOrigin.Lrclib(42)),
+        };
+        var coordinator = Build(lyrics);
+        coordinator.InjectLoadedTrack(UniqueTrack());
+
+        var succeededCount = 0;
+        coordinator.StatusLoadingSucceeded += () => succeededCount++;
+
+        await coordinator.LoadLyricsAsync(new LyricsLoadRequest
+        {
+            Source = LyricsLoadSource.Default,
+            FailurePolicy = LyricsLoadFailurePolicy.FallbackToNext,
+            FlashOnLoading = false,
+            FlushFrameImmediately = false,
+        });
+
+        Assert.True(succeededCount >= 1);
+        Assert.Equal("正在尝试 LRCLIB…", coordinator.StatusText);
+    }
+
+    [Fact]
+    public async Task Default_NoOverride_FetchFailure_RaisesStatusFailedEventAndKeepsText()
+    {
+        var lyrics = new FakeLyricsService { DefaultFetchResult = null };
+        var coordinator = Build(lyrics);
+        coordinator.InjectLoadedTrack(UniqueTrack());
+
+        var failedCount = 0;
+        coordinator.StatusLoadingFailed += () => failedCount++;
+
+        await coordinator.LoadLyricsAsync(new LyricsLoadRequest
+        {
+            Source = LyricsLoadSource.Default,
+            FailurePolicy = LyricsLoadFailurePolicy.FallbackToNext,
+            FlashOnLoading = false,
+            FlushFrameImmediately = false,
+        });
+
+        Assert.True(failedCount >= 1);
+        Assert.Equal("暂无歌词", coordinator.StatusText);
+    }
+
+    [Fact]
+    public async Task ExplicitSource_Lrclib_NoResult_RaisesStatusFailedEventWithNotFoundText()
+    {
+        var lyrics = new FakeLyricsService
+        {
+            SourceResponses = { ["LRCLIB"] = null },
+        };
+        var coordinator = Build(lyrics);
+        coordinator.InjectLoadedTrack(Track());
+
+        var failedCount = 0;
+        coordinator.StatusLoadingFailed += () => failedCount++;
+
+        await coordinator.LoadLyricsAsync(new LyricsLoadRequest
+        {
+            Source = LyricsLoadSource.ExplicitSource,
+            ExplicitSourceName = "LRCLIB",
+            FlashOnLoading = false,
+            FlushFrameImmediately = false,
+        });
+
+        Assert.Equal(1, failedCount);
+        Assert.Equal("lrclib 未找到歌词", coordinator.StatusText);
+    }
+
+    [Fact]
+    public async Task OverrideOnly_Failure_RaisesStatusFailedEventWithOverrideText()
+    {
+        var origin = new CandidateOrigin.Local(@"C:\fake\missing.lrc");
+        var lyrics = new FakeLyricsService();
+        var coordinator = Build(lyrics);
+        coordinator.InjectLoadedTrack(Track());
+
+        var failedCount = 0;
+        coordinator.StatusLoadingFailed += () => failedCount++;
+
+        await coordinator.LoadLyricsAsync(new LyricsLoadRequest
+        {
+            Source = LyricsLoadSource.OverrideOnly,
+            OverrideOrigin = origin,
+            FailurePolicy = LyricsLoadFailurePolicy.PreserveOverride,
+            FlashOnLoading = false,
+            FlushFrameImmediately = false,
+        });
+
+        Assert.Equal(1, failedCount);
+        Assert.Equal("覆盖项源暂不可用，请稍候重试", coordinator.StatusText);
     }
 }
