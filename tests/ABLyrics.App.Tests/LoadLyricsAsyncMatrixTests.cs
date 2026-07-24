@@ -293,6 +293,8 @@ public class LoadLyricsAsyncMatrixTests
         Assert.Equal("暂无歌词", coordinator.StatusText);
         Assert.Equal(1, lyrics.FetchLyricsCallCount);
         Assert.False(GetEngine(coordinator).GetFrame(0).IsActive);
+        // 未显式切源时 Default 失败仍应显示主源标签，避免 UI 只剩下拉三角。
+        Assert.Equal("LRCLIB", coordinator.LyricsSource);
     }
 
     // -------------------------------------------------------------------------

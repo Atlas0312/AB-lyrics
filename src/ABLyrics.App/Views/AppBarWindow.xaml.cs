@@ -102,22 +102,22 @@ public partial class AppBarWindow : Window
                 Checked = source == _coordinator.ActiveSource,
             };
 
+            _sourceMenu.Items.Add(top);
+
             if (source == "Local")
             {
                 var trackId = _coordinator.GetCurrentTrackId();
-                var importItem = new Forms.ToolStripMenuItem("导入歌词文件…")
+                var importItem = new Forms.ToolStripMenuItem("    导入歌词文件…")
                 {
                     Enabled = !string.IsNullOrEmpty(trackId),
                 };
                 importItem.Click += (_, _) => _ = PromptForLocalLyricsAsync(GetCurrentTrack());
-                top.DropDownItems.Add(importItem);
+                _sourceMenu.Items.Add(importItem);
 
-                var openFolderItem = new Forms.ToolStripMenuItem("打开歌词库文件夹");
+                var openFolderItem = new Forms.ToolStripMenuItem("    打开歌词库文件夹");
                 openFolderItem.Click += (_, _) => OpenLocalLyricsLibrary();
-                top.DropDownItems.Add(openFolderItem);
+                _sourceMenu.Items.Add(openFolderItem);
             }
-
-            _sourceMenu.Items.Add(top);
         }
 
         _sourceMenu.Show(GetSourceTagScreenPos());

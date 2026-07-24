@@ -701,7 +701,13 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         {
             LyricsLoadSource.ExplicitSource => request.ExplicitSourceName ?? string.Empty,
             LyricsLoadSource.OverrideOnly => string.Empty,
-            _ => string.IsNullOrEmpty(_lyricsActiveSource) ? string.Empty : _lyricsActiveSource,
+            // Default 链未命中且用户尚未显式切源时，回退到可用源列表首项（通常为 LRCLIB），
+            // 避免 AppBar 源标签只剩下拉三角。
+            _ => string.IsNullOrEmpty(_lyricsActiveSource)
+                ? (_lyricsService.AvailableSources.Count > 0
+                    ? _lyricsService.AvailableSources[0]
+                    : "LRCLIB")
+                : _lyricsActiveSource,
         };
     }
 

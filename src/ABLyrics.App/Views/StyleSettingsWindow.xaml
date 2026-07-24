@@ -345,7 +345,7 @@
                                                  Click="OnPromptLocalMissingToggled" />
                             </DockPanel>
                             <TextBlock TextWrapping="Wrap" Opacity="0.7" FontSize="12" Margin="0,8,0,0"
-                                       Text="切换到本地歌词源时，若在歌词库找不到当前曲目，会弹出文件选择框。关闭后不再提示，需要时可使用顶部 AppBar 菜单「Local ▸ 导入歌词文件…」。" />
+                                       Text="切换到本地歌词源时，若在歌词库找不到当前曲目，会弹出文件选择框。关闭后不再提示，需要时可使用顶部 AppBar 源菜单里 Local 下的「导入歌词文件…」。" />
                         </StackPanel>
                     </ui:Card>
                 </StackPanel>
