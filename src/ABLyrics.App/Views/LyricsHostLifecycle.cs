@@ -193,22 +193,27 @@ internal sealed class LyricsHostLifecycle : IDisposable
         _flashFadeTimer = null;
     }
 
-    private void OnStatusLoadingStarted() => StopStatusAutoClearTimer();
+    private void OnStatusLoadingStarted() => _host.Dispatcher.Invoke(StopStatusAutoClearTimer);
 
-    private void OnStatusLoadingFailed() => StopStatusAutoClearTimer();
+    private void OnStatusLoadingFailed() => _host.Dispatcher.Invoke(StopStatusAutoClearTimer);
 
     private void OnStatusLoadingSucceeded()
     {
-        StopStatusAutoClearTimer();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _statusAutoClearTimer = timer;
-        timer.Tick += (_, _) =>
+        // reporter.MarkSuccess() 在 threadpool 调用 (LoadLyricsAsync → await 链)，
+        // DispatcherTimer 必须在 UI dispatcher 上创建，timer 才会按 interval 触发。
+        _host.Dispatcher.Invoke(() =>
         {
-            timer.Stop();
-            _statusAutoClearTimer = null;
-            _coordinator.StatusReporter.Clear();
-        };
-        timer.Start();
+            StopStatusAutoClearTimer();
+            var timer = new DispatcherTimer(DispatcherPriority.Background, _host.Dispatcher) { Interval = TimeSpan.FromSeconds(2) };
+            _statusAutoClearTimer = timer;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                _statusAutoClearTimer = null;
+                _coordinator.StatusReporter.Clear();
+            };
+            timer.Start();
+        });
     }
 
     private void StopStatusAutoClearTimer()
