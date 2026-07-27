@@ -18,6 +18,7 @@ internal static class LyricsStyleApplier
         TextBlock primaryLine,
         TextBlock secondaryLine,
         TextBlock sourceTag,
+        TextBlock statusText,
         DisplayStyleSettings style)
     {
         var fontFamily = CreateFontFamily(style.FontFamily);
@@ -39,6 +40,7 @@ internal static class LyricsStyleApplier
         ApplyTextStyle(primaryLine, fontFamily, style.FontSize, FontWeights.Normal, fg, PrimaryLineAlpha, style.LetterSpacing);
         ApplyTextStyle(secondaryLine, fontFamily, style.FontSize * 0.82, FontWeights.Normal, fg, secondaryAlpha, style.LetterSpacing);
         ApplyTextStyle(sourceTag, fontFamily, style.FontSize * 0.72, FontWeights.Normal, fg, secondaryAlpha, style.LetterSpacing);
+        ApplyTextStyle(statusText, fontFamily, Math.Max(8, style.FontSize * 0.62), FontWeights.Normal, fg, 0.65 * secondaryAlpha, style.LetterSpacing);
 
         secondaryLine.Visibility = style.LineCount >= 2 ? Visibility.Visible : Visibility.Collapsed;
     }

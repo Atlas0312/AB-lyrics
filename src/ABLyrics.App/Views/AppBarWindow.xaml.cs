@@ -73,6 +73,7 @@ public partial class AppBarWindow : Window
             PrimaryLineText,
             SecondaryLineText,
             SourceTagText,
+            StatusText,
             style);
         _appBarController?.UpdateHeight(style.BarHeight);
     }
@@ -82,6 +83,7 @@ public partial class AppBarWindow : Window
         LyricsLayoutController.ApplyAppBarLayout(
             TrackInfoPanel,
             LyricsPanel,
+            StatusText,
             _coordinator.ShouldCenterTrackInfo);
     }
 
