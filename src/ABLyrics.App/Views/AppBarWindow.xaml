@@ -15,6 +15,7 @@
                 <ColumnDefinition Width="Auto" MaxWidth="300" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <!-- 左侧：曲名 · 歌手（横向） -->
@@ -52,8 +53,19 @@
                            TextAlignment="Center" />
             </StackPanel>
 
+            <!-- 中右：状态文本（歌词与源标签之间） -->
+            <TextBlock x:Name="StatusText"
+                       Grid.Column="2"
+                       VerticalAlignment="Center"
+                       HorizontalAlignment="Center"
+                       Text="{Binding StatusText}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxWidth="200"
+                       Margin="8,0"
+                       Visibility="Collapsed" />
+
             <!-- 右侧：刷新按钮 + 源标签 -->
-            <StackPanel Grid.Column="2"
+            <StackPanel Grid.Column="3"
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Margin="0,0,8,0">
