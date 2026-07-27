@@ -16,7 +16,7 @@ public class LyricsLayoutControllerTests
         {
             var track = new StackPanel();
             var lyrics = new StackPanel();
-            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, statusPanel: null, false);
+            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, statusPanel: null, statusText: null, false);
             Assert.Equal(Visibility.Visible, lyrics.Visibility);
         });
     }
@@ -28,9 +28,9 @@ public class LyricsLayoutControllerTests
         {
             var track = new StackPanel();
             var lyrics = new StackPanel();
-            var status = new TextBlock { Text = string.Empty };
+            var status = new TextBlock();
 
-            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, status, false);
+            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, status, statusText: string.Empty, false);
 
             Assert.Equal(Visibility.Collapsed, status.Visibility);
             Assert.Equal(Visibility.Visible, lyrics.Visibility);
@@ -44,9 +44,43 @@ public class LyricsLayoutControllerTests
         {
             var track = new StackPanel();
             var lyrics = new StackPanel();
-            var status = new TextBlock { Text = "正在尝试 LRCLIB…" };
+            var status = new TextBlock();
 
-            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, status, false);
+            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, status, statusText: "正在尝试 LRCLIB…", false);
+
+            Assert.Equal(Visibility.Visible, status.Visibility);
+        });
+    }
+
+    [Fact]
+    public void ApplyAppBarLayout_StatusTextEmpty_HidesPanel_EvenIfTextBlockHasStaleText()
+    {
+        // 模拟 threadpool 顺序：ApplyLayout 排队先跑，binding refresh 还没更新 TextBlock.Text。
+        // 应以数据源 statusText 为准，不读 statusPanel.Text。
+        RunOnSTA(() =>
+        {
+            var track = new StackPanel();
+            var lyrics = new StackPanel();
+            var status = new TextBlock { Text = "过时的旧值" };
+
+            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, status, statusText: string.Empty, false);
+
+            Assert.Equal(Visibility.Collapsed, status.Visibility);
+        });
+    }
+
+    [Fact]
+    public void ApplyAppBarLayout_StatusTextNonEmpty_ShowsPanel_EvenIfTextBlockIsEmpty()
+    {
+        // 反向：ApplyLayout 先跑时 binding 还没刷，TextBlock.Text 还是空。
+        // 数据源 statusText 非空，应仍然显示。
+        RunOnSTA(() =>
+        {
+            var track = new StackPanel();
+            var lyrics = new StackPanel();
+            var status = new TextBlock();
+
+            LyricsLayoutController.ApplyAppBarLayout(track, lyrics, status, statusText: "正在尝试 LRCLIB…", false);
 
             Assert.Equal(Visibility.Visible, status.Visibility);
         });

@@ -84,6 +84,7 @@ public partial class AppBarWindow : Window
             TrackInfoPanel,
             LyricsPanel,
             StatusText,
+            _coordinator.StatusText,
             _coordinator.ShouldCenterTrackInfo);
     }
 
