@@ -29,6 +29,7 @@ internal sealed class LyricsHostLifecycle : IDisposable
     };
     private DispatcherTimer? _flashPulseTimer;
     private DispatcherTimer? _flashFadeTimer;
+    private DispatcherTimer? _statusAutoClearTimer;
     private int _activeFlashCount;
     private int _pulseElapsedMs;
     private double _currentFlashOpacity = FlashOpacityMax;
@@ -55,6 +56,9 @@ internal sealed class LyricsHostLifecycle : IDisposable
         _coordinator.PropertyChanged += OnCoordinatorPropertyChanged;
         _coordinator.LoadingFlash += OnLoadingFlash;
         _coordinator.LoadingFlashCompleted += OnLoadingFlashCompleted;
+        _coordinator.StatusLoadingStarted += OnStatusLoadingStarted;
+        _coordinator.StatusLoadingSucceeded += OnStatusLoadingSucceeded;
+        _coordinator.StatusLoadingFailed += OnStatusLoadingFailed;
 
         _host.Loaded += OnHostLoaded;
         _host.Closed += OnHostClosed;
@@ -188,14 +192,47 @@ internal sealed class LyricsHostLifecycle : IDisposable
         _flashFadeTimer = null;
     }
 
+    private void OnStatusLoadingStarted() => StopStatusAutoClearTimer();
+
+    private void OnStatusLoadingFailed() => StopStatusAutoClearTimer();
+
+    private void OnStatusLoadingSucceeded()
+    {
+        StopStatusAutoClearTimer();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _statusAutoClearTimer = timer;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            _statusAutoClearTimer = null;
+            _coordinator.StatusReporter.Clear();
+        };
+        timer.Start();
+    }
+
+    private void StopStatusAutoClearTimer()
+    {
+        if (_statusAutoClearTimer is null)
+        {
+            return;
+        }
+
+        _statusAutoClearTimer.Stop();
+        _statusAutoClearTimer = null;
+    }
+
     public void Dispose()
     {
         _coordinator.PropertyChanged -= OnCoordinatorPropertyChanged;
         _coordinator.LoadingFlash -= OnLoadingFlash;
         _coordinator.LoadingFlashCompleted -= OnLoadingFlashCompleted;
+        _coordinator.StatusLoadingStarted -= OnStatusLoadingStarted;
+        _coordinator.StatusLoadingSucceeded -= OnStatusLoadingSucceeded;
+        _coordinator.StatusLoadingFailed -= OnStatusLoadingFailed;
         _displaySettings.SettingsChanged -= OnDisplaySettingsChanged;
         StopFlashPulseTimer();
         StopFlashFadeTimer();
+        StopStatusAutoClearTimer();
         _interpolationTimer.Stop();
         _onClosed?.Invoke();
     }
