@@ -362,7 +362,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
                 return false;
             }
 
-            _statusReporter.SetError($"已连接 {_activePlaybackSource.DisplayName}");
+            _statusReporter.SetInfo($"已连接 {_activePlaybackSource.DisplayName}");
             SourceStateChanged?.Invoke();
             return true;
         }
@@ -418,7 +418,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         try
         {
             await next.ConnectAsync().ConfigureAwait(false);
-            _statusReporter.SetError($"已连接 {next.DisplayName}");
+            _statusReporter.SetInfo($"已连接 {next.DisplayName}");
             Start();
         }
         catch (Exception ex)
@@ -474,7 +474,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         if (!_timer.Enabled)
         {
             _timer.Start();
-            _statusReporter.SetError("正在监听播放…");
+            _statusReporter.SetInfo("正在监听播放…");
         }
 
         // 立即拉一次，避免首屏空等一个 Poll 周期。

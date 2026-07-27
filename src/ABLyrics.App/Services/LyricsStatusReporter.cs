@@ -44,7 +44,17 @@ public sealed class LyricsStatusReporter
     }
 
     /// <summary>
-    /// 非加载路径（如 Spotify 限流、未配置播放源）设置错误提示，
+    /// 非加载路径的纯信息提示（"已连接 Spotify"、"正在监听播放…" 等），
+    /// 不触发任何加载事件，状态维持 None（不会触发 UI 的 2 秒清空逻辑）。
+    /// </summary>
+    public void SetInfo(string text)
+    {
+        StatusText = text;
+        StatusState = LyricsStatusState.None;
+    }
+
+    /// <summary>
+    /// 非加载路径的错误提示（Spotify 限流、连接失败、未配置播放源等），
     /// 视为 Failure 态但不参与 2 秒自动清空逻辑（由 UI 自行决定保留）。
     /// </summary>
     public void SetError(string text)

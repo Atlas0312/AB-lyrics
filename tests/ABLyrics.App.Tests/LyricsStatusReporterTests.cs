@@ -168,4 +168,33 @@ public class LyricsStatusReporterTests
         Assert.Equal(LyricsStatusState.Failure, r.StatusState);
         Assert.Equal(1, fired);
     }
+
+    [Fact]
+    public void SetInfo_SetsTextAndKeepsNoneStateAndFiresNoEvents()
+    {
+        var r = new LyricsStatusReporter();
+        var startedFired = 0;
+        var succeededFired = 0;
+        var failedFired = 0;
+        r.LoadingStarted += () => startedFired++;
+        r.LoadingSucceeded += () => succeededFired++;
+        r.LoadingFailed += () => failedFired++;
+
+        r.SetInfo("已连接 Spotify");
+        Assert.Equal("已连接 Spotify", r.StatusText);
+        Assert.Equal(LyricsStatusState.None, r.StatusState);
+        Assert.Equal(0, startedFired);
+        Assert.Equal(0, succeededFired);
+        Assert.Equal(0, failedFired);
+    }
+
+    [Fact]
+    public void SetInfo_AfterLoadingFailure_StaysInNoneAndPreservesText()
+    {
+        var r = new LyricsStatusReporter();
+        r.MarkFailure("LRCLIB");
+        r.SetInfo("已连接 Spotify");
+        Assert.Equal("已连接 Spotify", r.StatusText);
+        Assert.Equal(LyricsStatusState.None, r.StatusState);
+    }
 }
