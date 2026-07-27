@@ -78,7 +78,8 @@ internal sealed class LyricsHostLifecycle : IDisposable
 
     private void OnCoordinatorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(PlaybackCoordinator.ShouldCenterTrackInfo))
+        if (e.PropertyName is nameof(PlaybackCoordinator.ShouldCenterTrackInfo)
+            or nameof(PlaybackCoordinator.StatusText))
         {
             _host.Dispatcher.Invoke(_applyLayout);
         }
