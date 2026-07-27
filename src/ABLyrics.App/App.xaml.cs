@@ -41,9 +41,7 @@ public partial class App : System.Windows.Application
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ContextMenuStrip? _trayContextMenu;
     private AppBarWindow? _appBarWindow;
-    private OverlayWindow? _overlayWindow;
 
-    private Forms.ToolStripMenuItem? _overlayToggle;
     private PlaybackSourceRegistry? _sourceRegistry;
     private Services.Lyrics.LyricsSearchService? _searchService;
     private Configuration.LyricsOverrideStore? _overrideStore;
@@ -175,10 +173,7 @@ public partial class App : System.Windows.Application
         menu.Items.Add(new Forms.ToolStripMenuItem("ABLyrics") { Enabled = false });
         menu.Items.Add(new Forms.ToolStripSeparator());
 
-        _overlayToggle = new Forms.ToolStripMenuItem("悬浮歌词");
-        _overlayToggle.Click += (_, _) => ToggleOverlay();
-        menu.Items.Add(_overlayToggle);
-        menu.Items.Add(new Forms.ToolStripSeparator());
+        
 
         var pickerItem = new Forms.ToolStripMenuItem("选择歌词版本…");
         pickerItem.Click += (_, _) => Dispatcher.BeginInvoke(ShowCandidatePicker);
@@ -209,7 +204,6 @@ public partial class App : System.Windows.Application
 
     private void UpdateMenuStates()
     {
-        _overlayToggle!.Checked = _overlayWindow is not null;
     }
 
     private void UpdateTooltip()
@@ -279,29 +273,7 @@ public partial class App : System.Windows.Application
         _appBarWindow.Show();
     }
 
-    private void ToggleOverlay()
-    {
-        if (_overlayWindow is not null)
-        {
-            _overlayWindow.Close();
-            _overlayWindow = null;
-        }
-        else
-        {
-            _overlayWindow = new OverlayWindow(Coordinator, DisplaySettings)
-            {
-                Left = SystemParameters.WorkArea.Right - 740,
-                Top = SystemParameters.WorkArea.Bottom - 180,
-            };
-            _overlayWindow.Closed += (_, _) =>
-            {
-                _overlayWindow = null;
-                UpdateMenuStates();
-            };
-            _overlayWindow.Show();
-        }
-        UpdateMenuStates();
-    }
+    
 
     private void OnStyleSettingsClick()
     {
@@ -440,7 +412,6 @@ public partial class App : System.Windows.Application
         }
 
         _appBarWindow?.Close();
-        _overlayWindow?.Close();
         _candidatePicker?.Close();
         Coordinator.Dispose();
         _trayIcon?.Dispose();
