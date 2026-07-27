@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using ABLyrics.App.Services;
 using Xunit;
 
@@ -196,5 +197,93 @@ public class LyricsStatusReporterTests
         r.SetInfo("已连接 Spotify");
         Assert.Equal("已连接 Spotify", r.StatusText);
         Assert.Equal(LyricsStatusState.None, r.StatusState);
+    }
+
+    [Fact]
+    public void Implements_INotifyPropertyChanged()
+    {
+        Assert.IsAssignableFrom<INotifyPropertyChanged>(new LyricsStatusReporter());
+    }
+
+    [Fact]
+    public void BeginLoading_RaisesPropertyChangedForTextAndState()
+    {
+        var r = new LyricsStatusReporter();
+        var raised = new List<string?>();
+        ((INotifyPropertyChanged)r).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        r.BeginLoading("LRCLIB");
+
+        Assert.Contains(nameof(LyricsStatusReporter.StatusText), raised);
+        Assert.Contains(nameof(LyricsStatusReporter.StatusState), raised);
+    }
+
+    [Fact]
+    public void MarkSuccess_RaisesPropertyChangedForStateOnly()
+    {
+        var r = new LyricsStatusReporter();
+        r.BeginLoading("LRCLIB");
+
+        var raised = new List<string?>();
+        ((INotifyPropertyChanged)r).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        r.MarkSuccess();
+
+        Assert.Contains(nameof(LyricsStatusReporter.StatusState), raised);
+        Assert.DoesNotContain(nameof(LyricsStatusReporter.StatusText), raised);
+    }
+
+    [Fact]
+    public void MarkFailure_RaisesPropertyChangedForTextAndState()
+    {
+        var r = new LyricsStatusReporter();
+        var raised = new List<string?>();
+        ((INotifyPropertyChanged)r).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        r.MarkFailure("LRCLIB");
+
+        Assert.Contains(nameof(LyricsStatusReporter.StatusText), raised);
+        Assert.Contains(nameof(LyricsStatusReporter.StatusState), raised);
+    }
+
+    [Fact]
+    public void Clear_RaisesPropertyChangedForTextAndState()
+    {
+        var r = new LyricsStatusReporter();
+        r.MarkFailure("LRCLIB");
+        var raised = new List<string?>();
+        ((INotifyPropertyChanged)r).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        r.Clear();
+
+        Assert.Contains(nameof(LyricsStatusReporter.StatusText), raised);
+        Assert.Contains(nameof(LyricsStatusReporter.StatusState), raised);
+    }
+
+    [Fact]
+    public void SetInfo_RaisesPropertyChangedForTextAndState()
+    {
+        var r = new LyricsStatusReporter();
+        r.MarkFailure("LRCLIB");  // 先进入 Failure 态，这样 SetInfo 会改 State
+        var raised = new List<string?>();
+        ((INotifyPropertyChanged)r).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        r.SetInfo("已连接 Spotify");
+
+        Assert.Contains(nameof(LyricsStatusReporter.StatusText), raised);
+        Assert.Contains(nameof(LyricsStatusReporter.StatusState), raised);
+    }
+
+    [Fact]
+    public void SetError_RaisesPropertyChangedForTextAndState()
+    {
+        var r = new LyricsStatusReporter();
+        var raised = new List<string?>();
+        ((INotifyPropertyChanged)r).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        r.SetError("Spotify 限流中");
+
+        Assert.Contains(nameof(LyricsStatusReporter.StatusText), raised);
+        Assert.Contains(nameof(LyricsStatusReporter.StatusState), raised);
     }
 }

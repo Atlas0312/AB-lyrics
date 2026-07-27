@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 
 namespace ABLyrics.App.Services;
 
@@ -7,14 +8,37 @@ namespace ABLyrics.App.Services;
 /// UI 订阅事件决定何时启动/取消 2 秒自动清空计时器。
 /// 不持有 Dispatcher —— 纯状态机，便于单测。
 /// </summary>
-public sealed class LyricsStatusReporter
+public sealed class LyricsStatusReporter : INotifyPropertyChanged
 {
-    public string StatusText { get; private set; } = string.Empty;
-    public LyricsStatusState StatusState { get; private set; } = LyricsStatusState.None;
+    private string _statusText = string.Empty;
+    private LyricsStatusState _statusState = LyricsStatusState.None;
+
+    public string StatusText
+    {
+        get => _statusText;
+        private set
+        {
+            if (_statusText == value) return;
+            _statusText = value;
+            OnPropertyChanged(nameof(StatusText));
+        }
+    }
+
+    public LyricsStatusState StatusState
+    {
+        get => _statusState;
+        private set
+        {
+            if (_statusState == value) return;
+            _statusState = value;
+            OnPropertyChanged(nameof(StatusState));
+        }
+    }
 
     public event Action? LoadingStarted;
     public event Action? LoadingSucceeded;
     public event Action? LoadingFailed;
+    public event PropertyChangedEventHandler? PropertyChanged;
 
     public void BeginLoading(string source)
     {
@@ -45,7 +69,7 @@ public sealed class LyricsStatusReporter
 
     /// <summary>
     /// 非加载路径的纯信息提示（"已连接 Spotify"、"正在监听播放…" 等），
-    /// 不触发任何加载事件，状态维持 None（不会触发 UI 的 2 秒清空逻辑）。
+    /// 不触发任何加载事件，状态置 None（不会触发 UI 的 2 秒清空逻辑）。
     /// </summary>
     public void SetInfo(string text)
     {
@@ -63,6 +87,9 @@ public sealed class LyricsStatusReporter
         StatusState = LyricsStatusState.Failure;
         LoadingFailed?.Invoke();
     }
+
+    private void OnPropertyChanged(string propertyName) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
     private static string ResolveFailureText(string source) => source switch
     {

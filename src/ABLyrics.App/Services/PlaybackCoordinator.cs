@@ -84,6 +84,19 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         _statusReporter.LoadingStarted += () => StatusLoadingStarted?.Invoke();
         _statusReporter.LoadingSucceeded += () => StatusLoadingSucceeded?.Invoke();
         _statusReporter.LoadingFailed += () => StatusLoadingFailed?.Invoke();
+        // reporter PropertyChanged 转发：让 XAML {Binding StatusText} 和
+        // LyricsHostLifecycle.OnCoordinatorPropertyChanged 能感知到状态变化。
+        _statusReporter.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(LyricsStatusReporter.StatusText))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusText)));
+            }
+            else if (e.PropertyName is nameof(LyricsStatusReporter.StatusState))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusState)));
+            }
+        };
 
         _timer = new System.Timers.Timer(PollIntervalMs);
         _timer.Elapsed += async (_, _) => await PollAsync().ConfigureAwait(false);
