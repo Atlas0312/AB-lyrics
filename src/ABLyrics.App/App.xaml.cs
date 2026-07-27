@@ -41,6 +41,7 @@ public partial class App : System.Windows.Application
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ContextMenuStrip? _trayContextMenu;
     private AppBarWindow? _appBarWindow;
+    private Forms.ToolStripMenuItem? _appBarToggle;
 
     private PlaybackSourceRegistry? _sourceRegistry;
     private Services.Lyrics.LyricsSearchService? _searchService;
@@ -191,6 +192,12 @@ public partial class App : System.Windows.Application
             var exportItem = new Forms.ToolStripMenuItem("导出歌词调试信息…");
             exportItem.Click += (_, _) => Dispatcher.BeginInvoke(ExportCurrentLyrics);
             menu.Items.Add(exportItem);
+
+            // 调试入口：手动切换 AppBar（生产环境下 AppBar 会随 Spotify 播放自动弹出）。
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            _appBarToggle = new Forms.ToolStripMenuItem("AppBar");
+            _appBarToggle.Click += (_, _) => Dispatcher.BeginInvoke(ToggleAppBar);
+            menu.Items.Add(_appBarToggle);
         }
 
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -204,6 +211,7 @@ public partial class App : System.Windows.Application
 
     private void UpdateMenuStates()
     {
+        if (_appBarToggle is not null) _appBarToggle.Checked = _appBarWindow is not null;
     }
 
     private void UpdateTooltip()
