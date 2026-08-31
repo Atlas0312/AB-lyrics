@@ -133,7 +133,9 @@ public partial class StyleSettingsWindow : FluentWindow
         if (_coordinator?.ActivePlaybackSource is null) return;
         try
         {
-            await _coordinator.ActivePlaybackSource.ConnectAsync();
+            // 必须走 Coordinator 的「连接 + 启动轮询」唯一入口。
+            // 旧写法直接调 source.ConnectAsync() 只做鉴权，轮询永不启动 → 完全读不到播放状态。
+            await _coordinator.ConnectActiveSourceAsync();
         }
         catch (Exception ex)
         {

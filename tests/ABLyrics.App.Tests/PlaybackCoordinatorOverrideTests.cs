@@ -291,8 +291,14 @@ public class PlaybackCoordinatorOverrideTests
         Assert.Equal(1, raised);
     }
 
+    /// <summary>
+    /// 架构契约（RC2 单写线程重构后）：轮询线程只更新快照，不再直接渲染歌词帧；
+    /// 帧渲染（含 <see cref="PlaybackCoordinator.ProgressMsChanged"/>）统一由 UI 插值计时器
+    /// （<see cref="PlaybackCoordinator.TickInterpolation"/>）驱动。
+    /// 本测试验证：一次 poll 拿到新进度后，渲染器触发一次 ProgressMsChanged，且进度基于新快照（≈1000ms）。
+    /// </summary>
     [Fact]
-    public async Task ProgressMsChanged_FiredDuringPoll()
+    public async Task ProgressMsChanged_FiredByRendererAfterPoll()
     {
         var source = new FakeSource { IsConnected = true };
         var lyrics = new FakeLyricsService();
@@ -311,7 +317,13 @@ public class PlaybackCoordinatorOverrideTests
         };
         await InvokePollAsync(coordinator);
 
+        // 渲染由 TickInterpolation 驱动（不再由 poll 直接触发）。
+        coordinator.TickInterpolation();
+
         Assert.NotEmpty(received);
+        // 快照进度 1000ms；渲染器插值 = 1000 + clmap(elapsed) - syncOffset(默认150) ≈ 850~1000。
+        // 用区间断言，避免依赖精确的插值/偏移细节。
+        Assert.InRange(received[^1], 0, 1000);
     }
 
     /// <summary>

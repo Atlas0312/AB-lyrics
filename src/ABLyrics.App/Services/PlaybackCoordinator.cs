@@ -20,6 +20,13 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     private readonly System.Timers.Timer _timer;
     private readonly HashSet<string> _localPromptedTrackIds = new();
     private readonly object _localPromptLock = new();
+    //
+    // 播放/进度/歌词帧共享状态锁：
+    // 保护「跨线程读写」的快照字段（_isPlaying/_lastProgressMs/_lastSampleAt）与歌词引擎（_syncEngine）。
+    // 轮询线程（System.Timers.Timer）写、UI 插值线程（DispatcherTimer）读。
+    // 铁律：临界区内绝不能触发会阻塞 UI 的事件（如 SetField→PropertyChanged→Dispatcher.Invoke），
+    // 否则轮询线程持锁等 UI、UI 等锁 → 死锁。事件一律在锁外触发。
+    private readonly object _stateLock = new();
     private readonly ILyricsSearchService _searchService;
     private readonly LyricsOverrideStore _overrideStore;
     private readonly Dictionary<string, CandidateOrigin> _overrides;
@@ -466,6 +473,39 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         return _activePlaybackSource.ConnectAsync();
     }
 
+    /// <summary>
+    /// 连接当前活动播放来源并启动轮询。这是「连接播放源」的唯一入口，
+    /// 保证鉴权成功后立即开始拉取播放状态。
+    /// </summary>
+    /// <remarks>
+    /// 修复：设置窗旧写法直接调 <see cref="IPlaybackSource.ConnectAsync"/>（只鉴权），
+    /// 绕过了本类，导致 <see cref="_timer"/> 永不启动 → 完全读不到播放状态。
+    /// 所有「连接播放源」的 UI 都应该走这里。
+    /// </remarks>
+    public async Task<bool> ConnectActiveSourceAsync()
+    {
+        if (_activePlaybackSource is null)
+        {
+            _statusReporter.SetError("未配置播放来源");
+            return false;
+        }
+
+        try
+        {
+            await _activePlaybackSource.ConnectAsync().ConfigureAwait(false);
+            _statusReporter.SetInfo($"已连接 {_activePlaybackSource.DisplayName}");
+            Start();
+            SourceStateChanged?.Invoke();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _statusReporter.SetError($"连接 {_activePlaybackSource.DisplayName} 失败：{ex.Message}");
+            SourceStateChanged?.Invoke();
+            return false;
+        }
+    }
+
     public void Logout()
     {
         Stop();
@@ -499,13 +539,14 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         _timer.Stop();
     }
 
+    /// <summary>
+    /// UI 插值计时器（DispatcherTimer, 16ms）调用的唯一渲染入口。
+    /// 单一写线程语义：歌词行的显示字段（CurrentLine/PreviousLine/NextLine/IsLyricsActive/
+    /// ShouldCenterTrackInfo）只在这里更新，轮询线程只改快照字段，从根本上消除双线程无锁写歌词帧的竞争。
+    /// 不再用 !IsPlaying 提前 return —— 暂停时也渲染，保证切歌/暂停后首帧立即正确（代价是 16ms 渲染一次，可忽略）。
+    /// </summary>
     public void TickInterpolation()
     {
-        if (!_isPlaying)
-        {
-            return;
-        }
-
         UpdateLyricFrame(GetInterpolatedProgressMs());
     }
 
@@ -817,11 +858,15 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             var playback = await _activePlaybackSource.GetSnapshotAsync().ConfigureAwait(false);
             if (playback is null)
             {
-                var wasPlaying = _isPlaying;
-                _isPlaying = false;
-                if (wasPlaying != _isPlaying)
+                bool wasPlaying;
+                lock (_stateLock)
                 {
-                    IsPlayingChanged?.Invoke(_isPlaying);
+                    wasPlaying = _isPlaying;
+                    _isPlaying = false;
+                }
+                if (wasPlaying)
+                {
+                    IsPlayingChanged?.Invoke(false);
                 }
                 ClearLyrics();
                 TrackTitle = string.Empty;
@@ -832,21 +877,34 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
             TrackTitle = playback.Track.Name;
             ArtistName = playback.Track.Artist;
-            var wasPlaying2 = _isPlaying;
-            _isPlaying = playback.IsPlaying;
-            if (wasPlaying2 != _isPlaying)
+            bool wasPlaying2;
+            bool nowPlaying;
+            lock (_stateLock)
             {
-                IsPlayingChanged?.Invoke(_isPlaying);
+                wasPlaying2 = _isPlaying;
+                nowPlaying = playback.IsPlaying;
+                _isPlaying = nowPlaying;
+                _lastProgressMs = playback.ProgressMs;
+                _lastSampleAt = DateTimeOffset.UtcNow;
             }
-            _lastProgressMs = playback.ProgressMs;
-            _lastSampleAt = DateTimeOffset.UtcNow;
+            if (wasPlaying2 != nowPlaying)
+            {
+                IsPlayingChanged?.Invoke(nowPlaying);
+            }
 
-            if (_loadedTrackId != playback.Track.Id)
+            string loadedTrackId;
+            lock (_stateLock)
+            {
+                loadedTrackId = _loadedTrackId ?? string.Empty;
+            }
+
+            if (loadedTrackId != playback.Track.Id)
             {
                 await LoadTrackAsync(playback.Track).ConfigureAwait(false);
             }
 
-            UpdateLyricFrame(GetInterpolatedProgressMs());
+            // 帧渲染统一交给 UI 插值计时器（TickInterpolation，16ms），轮询线程不再直接 UpdateLyricFrame，
+            // 保证歌词帧只有一个写线程。这里只更新快照字段，UI 在下一个 16ms tick 内拿到新进度。
         }
         catch (Exception ex)
         {
@@ -874,12 +932,18 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         _trackAlbum = track.Album;
         TrackTitle = track.Name;
         ArtistName = track.Artist;
-        _trackInfoLayout.ResetForNewTrack();
+        lock (_stateLock)
+        {
+            _trackInfoLayout.ResetForNewTrack();
+        }
         ShouldCenterTrackInfo = true;
         ClearLyricLines();
         // 立刻同步清空引擎，防止 await 网络/文件 IO 期间 PollAsync 用旧引擎数据
         // 重新喂出上一首歌的 CurrentLine/PreviousLine（Bug 3）。
-        _syncEngine.Clear();
+        lock (_stateLock)
+        {
+            _syncEngine.Clear();
+        }
 
         var key = TrackKey.From(track);
         if (_overrides.TryGetValue(key, out var persisted))
@@ -906,18 +970,29 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private long GetInterpolatedProgressMs()
     {
-        if (!_isPlaying)
+        // 快照字段由轮询线程写、本方法（UI 线程）读，跨线程读取必须加锁。
+        long lastProgressMs;
+        bool isPlaying;
+        DateTimeOffset lastSampleAt;
+        lock (_stateLock)
         {
-            return Math.Max(0, _lastProgressMs - _syncOffsetMs);
+            lastProgressMs = _lastProgressMs;
+            isPlaying = _isPlaying;
+            lastSampleAt = _lastSampleAt;
         }
 
-        var elapsed = (long)(DateTimeOffset.UtcNow - _lastSampleAt).TotalMilliseconds;
+        if (!isPlaying)
+        {
+            return Math.Max(0, lastProgressMs - _syncOffsetMs);
+        }
+
+        var elapsed = (long)(DateTimeOffset.UtcNow - lastSampleAt).TotalMilliseconds;
         // clamp 上限设为 4 个 Poll 周期：HTTP 抖动常使 PollAsync 1~3s 才回来一次，
         // 旧值 PollIntervalMs (800ms) 会让进度被"压"住从而歌词落后真实播放 1+ 秒。
         // 超过该阈值时放弃插值、用上次 Poll 的进度，宁可歌词"停一下"也不要持续滞后。
         const int InterpolationClampMs = PollIntervalMs * 4;
         var clamped = Math.Min(elapsed, InterpolationClampMs);
-        return _lastProgressMs + clamped - _syncOffsetMs;
+        return lastProgressMs + clamped - _syncOffsetMs;
     }
 
     /// <summary>
@@ -958,38 +1033,55 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private void ApplyCandidateToEngine(LyricsCandidate? candidate, int durationMs)
     {
-        _syncEngine.SetDurationMs(durationMs);
-        if (candidate is null)
+        // 歌词引擎由轮询线程写、UI 线程 GetFrame 读，写入必须加锁（临界区内无事件触发，安全）。
+        lock (_stateLock)
         {
-            _syncEngine.Clear();
-            return;
-        }
+            _syncEngine.SetDurationMs(durationMs);
+            if (candidate is null)
+            {
+                _syncEngine.Clear();
+                return;
+            }
 
-        if (!string.IsNullOrWhiteSpace(candidate.SyncedLyrics))
-        {
-            var data = LrcParser.Parse(candidate.SyncedLyrics);
-            var plain = string.IsNullOrWhiteSpace(candidate.PlainLyrics)
-                ? Array.Empty<string>()
-                : candidate.PlainLyrics.Split(
-                    ['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            _syncEngine.LoadParsed(data, plain);
-        }
-        else
-        {
-            // plain-only / 空歌词：不同步，不加载到引擎。
-            _syncEngine.Clear();
+            if (!string.IsNullOrWhiteSpace(candidate.SyncedLyrics))
+            {
+                var data = LrcParser.Parse(candidate.SyncedLyrics);
+                var plain = string.IsNullOrWhiteSpace(candidate.PlainLyrics)
+                    ? Array.Empty<string>()
+                    : candidate.PlainLyrics.Split(
+                        ['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                _syncEngine.LoadParsed(data, plain);
+            }
+            else
+            {
+                // plain-only / 空歌词：不同步，不加载到引擎。
+                _syncEngine.Clear();
+            }
         }
     }
 
     private void UpdateLyricFrame(long progressMs)
     {
-        var frame = _syncEngine.GetFrame(progressMs);
+        // 从引擎算帧 + 更新布局状态在锁内（与轮询线程写引擎互斥）；
+        // CurrentLine 等显示字段的赋值、以及一切事件都在锁外，避免持锁触发
+        // PropertyChanged→Dispatcher.Invoke 造成轮询线程持锁等 UI 的死锁。
+        LyricsFrame frame;
+        var centerChanged = false;
+        var centerValue = true;
+        lock (_stateLock)
+        {
+            frame = _syncEngine.GetFrame(progressMs);
+            var shouldShow = frame.IsActive && !string.IsNullOrWhiteSpace(frame.CurrentLine);
+            centerChanged = _trackInfoLayout.Update(shouldShow, frame.MsUntilNextNonEmptyLine);
+            centerValue = _trackInfoLayout.ShouldCenter;
+        }
+
         var shouldShowLyrics = frame.IsActive && !string.IsNullOrWhiteSpace(frame.CurrentLine);
         IsLyricsActive = shouldShowLyrics;
 
-        if (_trackInfoLayout.Update(shouldShowLyrics, frame.MsUntilNextNonEmptyLine))
+        if (centerChanged)
         {
-            ShouldCenterTrackInfo = _trackInfoLayout.ShouldCenter;
+            ShouldCenterTrackInfo = centerValue;
         }
 
         if (shouldShowLyrics)
@@ -1021,7 +1113,10 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     private void ClearLyrics()
     {
         ClearLyricLines();
-        _syncEngine.Clear();
+        lock (_stateLock)
+        {
+            _syncEngine.Clear();
+        }
         lock (_localPromptLock)
         {
             _localPromptedTrackIds.Clear();
@@ -1030,7 +1125,10 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private void ClearLyricLines()
     {
-        _trackInfoLayout.Reset();
+        lock (_stateLock)
+        {
+            _trackInfoLayout.Reset();
+        }
         ShouldCenterTrackInfo = true;
         IsLyricsActive = false;
         CurrentLine = string.Empty;
