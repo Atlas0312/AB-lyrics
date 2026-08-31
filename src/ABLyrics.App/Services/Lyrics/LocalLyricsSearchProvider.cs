@@ -27,6 +27,74 @@ public sealed class LocalLyricsSearchProvider
     }
 
     /// <summary>
+    /// 手动关键词模糊匹配：按文件名（含扩展名去之）子串不区分大小写，
+    /// 或文件内容包含关键词（不区分大小写）命中。返回候选按文件名短度升序。
+    /// </summary>
+    public IReadOnlyList<LyricsCandidate> SearchByKeyword(string keyword)
+    {
+        if (string.IsNullOrWhiteSpace(keyword))
+        {
+            return Array.Empty<LyricsCandidate>();
+        }
+        if (!Directory.Exists(_libraryPath))
+        {
+            return Array.Empty<LyricsCandidate>();
+        }
+
+        var needle = keyword.Trim();
+        var matches = new List<(string path, string fileName)>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_libraryPath, "*.lrc"))
+            {
+                var fname = Path.GetFileNameWithoutExtension(file);
+                if (fname.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    matches.Add((file, Path.GetFileName(file)));
+                    continue;
+                }
+                // 文件名未命中 → 试内容
+                try
+                {
+                    var content = File.ReadAllText(file);
+                    if (content.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        matches.Add((file, Path.GetFileName(file)));
+                    }
+                }
+                catch
+                {
+                    // 读取失败跳过
+                }
+            }
+        }
+        catch
+        {
+            return Array.Empty<LyricsCandidate>();
+        }
+
+        matches.Sort((a, b) => a.fileName.Length.CompareTo(b.fileName.Length));
+
+        var result = new List<LyricsCandidate>(matches.Count);
+        foreach (var (path, _) in matches)
+        {
+            string content;
+            try { content = File.ReadAllText(path); }
+            catch { continue; }
+            result.Add(new LyricsCandidate
+            {
+                Source = "Local",
+                Label = Path.GetFileNameWithoutExtension(path),
+                SyncedLyrics = content,
+                PlainLyrics = content,
+                DurationMs = 0,
+                Origin = new CandidateOrigin.Local(path),
+            });
+        }
+        return result;
+    }
+
+    /// <summary>
     /// 暴露库目录，便于 Step 6 的探活判定。
     /// </summary>
     public string LibraryPath => _libraryPath;

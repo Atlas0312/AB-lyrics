@@ -231,6 +231,39 @@ public class LrcLibClientSearchTests
     }
 
     [Fact]
+    public async Task SearchByKeyword_EmptyKeyword_ReturnsEmpty()
+    {
+        var handler = new StubHandler();
+        var client = NewClient(handler);
+        var result = await client.SearchByKeywordAsync("  ", CancellationToken.None);
+        Assert.Empty(result);
+        Assert.Null(handler.LastQuery);
+    }
+
+    [Fact]
+    public async Task SearchByKeyword_NonEmpty_ParsesArray()
+    {
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.OK, """[{"id":1,"trackName":"晴天","artistName":"周杰伦","albumName":"七里香","duration":269,"syncedLyrics":"[00:01]test","plainLyrics":null}]""");
+        var client = NewClient(handler);
+        var result = await client.SearchByKeywordAsync("晴天 周杰伦", CancellationToken.None);
+        Assert.Single(result);
+        Assert.Contains("q=", handler.LastQuery!);
+        Assert.Contains("%E6%99%B4%E5%A4%A9", handler.LastQuery!);
+        Assert.Equal(269000, result[0].DurationMs);
+    }
+
+    [Fact]
+    public async Task SearchByKeyword_Non2xx_ReturnsEmpty()
+    {
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.InternalServerError, "");
+        var client = NewClient(handler);
+        var result = await client.SearchByKeywordAsync("晴天", CancellationToken.None);
+        Assert.Empty(result);
+    }
+
+    [Fact]
     public async Task ProbeAsync_SuccessReturnsTrue()
     {
         var handler = new StubHandler();

@@ -275,6 +275,36 @@ public class LyricsSearchServiceTests : IDisposable
         Assert.Empty(candidates);
     }
 
+    // ---------- SearchByKeywordAsync ----------
+
+    [Fact]
+    public async Task SearchByKeyword_Lrclib_CallsLrcClientKeyword()
+    {
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.OK, """[{"id":9,"trackName":"晴天","artistName":"周杰伦","duration":269,"syncedLyrics":"[00:01]ok","plainLyrics":null}]""");
+        var svc = NewServiceWithLocalDir(BuildLrcLibClient(handler));
+        var result = await svc.SearchByKeywordAsync("晴天", "LRCLIB");
+        var c = Assert.Single(result);
+        Assert.Equal("LRCLIB", c.Source);
+        Assert.Equal("晴天 · 4:29", c.Label);
+    }
+
+    [Fact]
+    public async Task SearchByKeyword_UnknownLibrary_ReturnsEmpty()
+    {
+        var svc = NewServiceWithLocalDir();
+        var result = await svc.SearchByKeywordAsync("test", "Bogus");
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public async Task SearchByKeyword_EmptyKeyword_ReturnsEmpty()
+    {
+        var svc = NewServiceWithLocalDir();
+        var result = await svc.SearchByKeywordAsync("  ", "LRCLIB");
+        Assert.Empty(result);
+    }
+
     // ---------- ProbeAsync ----------
 
     [Fact]

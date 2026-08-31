@@ -7,7 +7,9 @@
                  Title="选择歌词版本"
                  Height="600" Width="900"
                  MinHeight="420" MinWidth="640"
-                 WindowStartupLocation="CenterOwner">
+                 WindowStartupLocation="CenterOwner"
+                 ResizeMode="NoResize"
+                 WindowStyle="SingleBorderWindow">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -15,12 +17,14 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Row 0: 顶部：库下拉框 + 当前曲目 -->
+        <!-- Row 0: 库 + 搜索栏 -->
         <DockPanel Grid.Row="0" Margin="12,8">
             <TextBlock Text="库:" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <ComboBox x:Name="LibraryCombo" Width="140" SelectionChanged="OnLibrarySelectionChanged"/>
-            <TextBlock x:Name="TrackInfoText" Margin="16,0,0,0" VerticalAlignment="Center" Opacity="0.7"
-                       TextTrimming="CharacterEllipsis"/>
+            <Button x:Name="SearchButton" Content="搜索" Padding="12,4" DockPanel.Dock="Right" Margin="12,0,0,0"
+                    Click="OnSearchClick" ToolTip="按当前关键词搜索当前库（Enter 亦可）"/>
+            <TextBox x:Name="SearchBox" VerticalAlignment="Center" Margin="12,0,0,0"
+                     KeyDown="OnSearchBoxKeyDown" ToolTip="输入关键词，回车或点搜索"/>
         </DockPanel>
 
         <!-- Row 1: 主体两列 -->
@@ -143,7 +147,6 @@
             <TextBlock x:Name="SelectionSummaryText" VerticalAlignment="Center"
                        Margin="12,0,0,0" Opacity="0.7"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
-                <Button Content="刷新" Padding="12,6" Margin="0,0,8,0" Click="OnRefreshClick"/>
                 <Button x:Name="ConfirmButton" Content="应用所选版本" Padding="12,6" Margin="0,0,8,0"
                         IsEnabled="False" Click="OnConfirmClick"
                         ToolTip="在右侧对比区点击列即可高亮选择，再点本按钮应用到主窗口"/>

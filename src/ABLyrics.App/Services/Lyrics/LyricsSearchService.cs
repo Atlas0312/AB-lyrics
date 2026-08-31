@@ -33,6 +33,20 @@ internal sealed class LyricsSearchService : ILyricsSearchService
         _localSearch = new LocalLyricsSearchProvider(settings);
     }
 
+    public Task<IReadOnlyList<LyricsCandidate>> SearchByKeywordAsync(
+        string keyword,
+        string library,
+        CancellationToken cancellationToken = default)
+    {
+        return library switch
+        {
+            "Local" => Task.FromResult(_localSearch.SearchByKeyword(keyword)),
+            "LRCLIB" => SearchLrclibByKeywordAsync(keyword, cancellationToken),
+            "Netease" => SearchNeteaseByKeywordAsync(keyword, cancellationToken),
+            _ => Task.FromResult<IReadOnlyList<LyricsCandidate>>(Array.Empty<LyricsCandidate>()),
+        };
+    }
+
     public Task<IReadOnlyList<LyricsCandidate>> SearchAsync(
         TrackInfo track,
         string library,
@@ -61,6 +75,90 @@ internal sealed class LyricsSearchService : ILyricsSearchService
         }
 
         return result;
+    }
+
+    private async Task<IReadOnlyList<LyricsCandidate>> SearchLrclibByKeywordAsync(
+        string keyword,
+        CancellationToken cancellationToken)
+    {
+        var hits = await _lrcLibClient.SearchByKeywordAsync(keyword, cancellationToken).ConfigureAwait(false);
+        if (hits.Count == 0)
+        {
+            return Array.Empty<LyricsCandidate>();
+        }
+
+        var result = new List<LyricsCandidate>(hits.Count);
+        foreach (var hit in hits.OrderBy(h => h.DurationMs))
+        {
+            var (synced, plain) = LyricsTextNormalizer.NormalizeAll(hit.SyncedLyrics, hit.PlainLyrics);
+            if (string.IsNullOrWhiteSpace(synced))
+            {
+                if (!string.IsNullOrWhiteSpace(plain)) continue;
+            }
+            result.Add(new LyricsCandidate
+            {
+                Source = "LRCLIB",
+                Label = BuildLrclibLabel(hit),
+                SyncedLyrics = synced,
+                PlainLyrics = plain,
+                DurationMs = hit.DurationMs,
+                Origin = new CandidateOrigin.Lrclib(hit.Id),
+            });
+        }
+        return result;
+    }
+
+    private async Task<IReadOnlyList<LyricsCandidate>> SearchNeteaseByKeywordAsync(
+        string keyword,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(_settings.NetEase.MusicU))
+        {
+            return Array.Empty<LyricsCandidate>();
+        }
+        if (string.IsNullOrWhiteSpace(keyword))
+        {
+            return Array.Empty<LyricsCandidate>();
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var api = new Api();
+            var search = await api.SearchNew(keyword).ConfigureAwait(false);
+            var songs = search?.Result?.Songs;
+            if (songs is null || songs.Length == 0)
+            {
+                return Array.Empty<LyricsCandidate>();
+            }
+
+            var best = songs.First();
+            var lyric = await api.GetLyric(best.Id).ConfigureAwait(false);
+            var syncedRaw = lyric?.Lrc?.Lyric;
+            var (synced, _) = LyricsTextNormalizer.NormalizeAll(syncedRaw, syncedRaw);
+            var neteaseId = long.TryParse(best.Id, out var parsedId) ? parsedId : 0L;
+
+            return new[]
+            {
+                new LyricsCandidate
+                {
+                    Source = "Netease",
+                    Label = best.Name ?? keyword,
+                    SyncedLyrics = synced,
+                    PlainLyrics = synced,
+                    DurationMs = (int)best.Duration,
+                    Origin = new CandidateOrigin.Netease(neteaseId),
+                },
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return Array.Empty<LyricsCandidate>();
+        }
     }
 
     // ---------- 库特定实现 ----------

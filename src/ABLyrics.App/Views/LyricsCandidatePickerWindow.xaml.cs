@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using ABLyrics.App.Configuration;
 using ABLyrics.App.Models;
 using ABLyrics.App.Services;
@@ -46,17 +47,12 @@ public partial class LyricsCandidatePickerWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>
     /// 由 <see cref="App.ShowCandidatePicker"/> 在每次开窗前调用：把当前在播的曲目
     /// 同步到窗口，避免单例复用导致一直显示首次打开时的歌曲。
-    /// 若 track 变化，会清空候选列表并按当前 LibraryCombo 选项重新搜索。
+    /// 锁定语义：窗口绑定过曲目后不再随切歌变化（用户想搜新歌就关掉重开）。
     /// </summary>
     public void RebindForTrack(TrackInfo? track)
     {
-        // 已加载同名同 Artist+Album 曲目时不做无意义重搜。
-        if (track is not null
-            && _currentTrack is not null
-            && string.Equals(track.Id, _currentTrack.Id, StringComparison.Ordinal)
-            && string.Equals(track.Artist, _currentTrack.Artist, StringComparison.Ordinal)
-            && string.Equals(track.Name, _currentTrack.Name, StringComparison.Ordinal)
-            && string.Equals(track.Album, _currentTrack.Album, StringComparison.Ordinal))
+        // 锁定语义：窗口绑定过曲目后不再随切歌变化（用户想搜新歌就关掉重开）。
+        if (_currentTrack is not null)
         {
             if (!IsVisible)
             {
@@ -67,29 +63,7 @@ public partial class LyricsCandidatePickerWindow : Wpf.Ui.Controls.FluentWindow
         }
 
         _currentTrack = track;
-        _currentOverrideKey = null;
-        _candidates.Clear();
-        CompareColumns.ItemsSource = null;
-        CompareColumns.Visibility = Visibility.Collapsed;
-        EmptyCompareText.Visibility = Visibility.Visible;
-        ConfirmButton.IsEnabled = false;
-        UpdateSelectionSummary();
-
-        if (track is null)
-        {
-            TrackInfoText.Text = "暂无曲目：请先开始播放";
-            StatusText.Text = string.Empty;
-            LibraryCombo.IsEnabled = false;
-            return;
-        }
-
-        TrackInfoText.Text = $"{track.Artist} — {track.Name} ({track.Album})";
-        LibraryCombo.IsEnabled = true;
-        var library = LibraryCombo.SelectedValue as string;
-        if (!string.IsNullOrEmpty(library))
-        {
-            _ = SearchAsync(track, library);
-        }
+        InitWindowForTrack();
     }
 
     /// <summary>
@@ -139,9 +113,9 @@ public partial class LyricsCandidatePickerWindow : Wpf.Ui.Controls.FluentWindow
         public event PropertyChangedEventHandler? PropertyChanged;
     }
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // 首次 Loaded 时初始化 LibraryCombo；之后由 RebindForTrack 接管切歌重绑。
+        // 首次 Loaded 时初始化 LibraryCombo；之后由 RebindForTrack 接管。
         if (LibraryCombo.ItemsSource is null)
         {
             LibraryCombo.ItemsSource = _coordinator.AvailableSources;
@@ -151,22 +125,105 @@ public partial class LyricsCandidatePickerWindow : Wpf.Ui.Controls.FluentWindow
             }
         }
 
+        InitWindowForTrack();
+    }
+
+    private void InitWindowForTrack()
+    {
         if (_currentTrack is null)
         {
+            Title = "选择歌词版本";
             StatusText.Text = "暂无曲目：请先开始播放";
             LibraryCombo.IsEnabled = false;
             UpdateSelectionSummary();
             return;
         }
 
-        TrackInfoText.Text = $"{_currentTrack.Artist} — {_currentTrack.Name} ({_currentTrack.Album})";
-        ConfirmButton.IsEnabled = false;
-        // _candidates 非空表示 App 层已经通过 RebindForTrack 触发过搜索，
-        // 避免重复请求。
-        if (_candidates.Count == 0)
+        Title = BuildWindowTitle(_currentTrack);
+        SearchBox.Text = BuildDefaultSearchKeyword(_currentTrack);
+        LibraryCombo.IsEnabled = true;
+        var library = LibraryCombo.SelectedValue as string;
+        if (!string.IsNullOrEmpty(library))
         {
-            await SearchAsync(_currentTrack, LibraryCombo.SelectedValue as string);
+            _ = SearchByKeywordAsync(SearchBox.Text, library);
         }
+    }
+
+    private static string BuildWindowTitle(TrackInfo track)
+    {
+        var album = string.IsNullOrWhiteSpace(track.Album) ? "" : $"({track.Album})";
+        return $"选择歌词版本 — {track.Artist}《{track.Name}》{album}";
+    }
+
+    private static string BuildDefaultSearchKeyword(TrackInfo track)
+    {
+        var artist = track.Artist ?? string.Empty;
+        var name = track.Name ?? string.Empty;
+        var album = string.IsNullOrWhiteSpace(track.Album) ? "" : $" ({track.Album})";
+        return $"{artist} {name}{album}".Trim();
+    }
+
+    private void OnSearchClick(object sender, RoutedEventArgs e)
+    {
+        _ = RunManualSearchAsync();
+    }
+
+    private void OnSearchBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = RunManualSearchAsync();
+        }
+    }
+
+    private async Task RunManualSearchAsync()
+    {
+        if (_currentTrack is null) { StatusText.Text = "暂无曲目"; return; }
+        var keyword = SearchBox.Text;
+        var library = LibraryCombo.SelectedValue as string;
+        await SearchByKeywordAsync(keyword, library);
+    }
+
+    private async Task SearchByKeywordAsync(string keyword, string? library)
+    {
+        if (string.IsNullOrEmpty(library)) return;
+
+        StatusText.Text = $"正在搜索 {library}…";
+        IReadOnlyList<LyricsCandidate> results;
+        try
+        {
+            results = await _searchService.SearchByKeywordAsync(keyword, library).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            DevExceptionReporter.Show(ex, $"搜索 {library} 失败");
+            StatusText.Text = $"搜索 {library} 失败";
+            return;
+        }
+
+        var overrides = _overrideStore.Load();
+        var key = TrackKey.From(_currentTrack!);
+        _currentOverrideKey = overrides.ContainsKey(key) ? key : null;
+
+        _suppressSelectionChanged = true;
+        _candidates.Clear();
+        foreach (var c in results)
+        {
+            _candidates.Add(new CandidateRow
+            {
+                Candidate = c,
+                IsAvailable = c.IsAvailable,
+                IsOverride = overrides.TryGetValue(key, out var origin)
+                             && OriginEquals(origin, c.Origin),
+            });
+        }
+        _suppressSelectionChanged = false;
+
+        StatusText.Text = _candidates.Count == 0
+            ? $"{library}：无候选"
+            : $"{library}：{_candidates.Count} 个候选";
+        UpdateSelectionSummary();
     }
 
     private async Task SearchAsync(TrackInfo track, string? library)
@@ -355,12 +412,6 @@ public partial class LyricsCandidatePickerWindow : Wpf.Ui.Controls.FluentWindow
             if (deeper is not null) return deeper;
         }
         return null;
-    }
-
-    private async void OnRefreshClick(object sender, RoutedEventArgs e)
-    {
-        if (_currentTrack is null) return;
-        await SearchAsync(_currentTrack, LibraryCombo.SelectedValue as string);
     }
 
     private async void OnConfirmClick(object sender, RoutedEventArgs e)

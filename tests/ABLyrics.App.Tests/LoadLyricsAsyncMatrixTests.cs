@@ -110,6 +110,10 @@ public class LoadLyricsAsyncMatrixTests
             TrackInfo track, string library, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<LyricsCandidate>>(Array.Empty<LyricsCandidate>());
 
+        public Task<IReadOnlyList<LyricsCandidate>> SearchByKeywordAsync(
+            string keyword, string library, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<LyricsCandidate>>(Array.Empty<LyricsCandidate>());
+
         public Task<IReadOnlyDictionary<string, bool>> ProbeAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyDictionary<string, bool>>(new Dictionary<string, bool>());
     }

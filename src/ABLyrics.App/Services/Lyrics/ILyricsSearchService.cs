@@ -18,6 +18,15 @@ public interface ILyricsSearchService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 手动关键词搜索：用用户输入的关键词在指定库下搜索候选。
+    /// library 取值与 <see cref="SearchAsync"/> 相同；未知库返回空数组。
+    /// </summary>
+    Task<IReadOnlyList<LyricsCandidate>> SearchByKeywordAsync(
+        string keyword,
+        string library,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 启动时探活：返回每个库当前是否可达。Netease 只在 MusicU 非空时纳入结果。
     /// </summary>
     Task<IReadOnlyDictionary<string, bool>> ProbeAsync(CancellationToken cancellationToken = default);

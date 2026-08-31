@@ -161,6 +161,65 @@ internal sealed class LrcLibClient
     }
 
     /// <summary>
+    /// 手动关键词搜索：把用户输入的原始关键词直接作为 <c>q=</c> 发到 /api/search。
+    /// 与 <see cref="SearchAsync(string,string,string,CancellationToken)"/>（走曲目元数据
+    /// 构造关键词）不同的入口：这里不拼 artist、不做 TrackNameKey 预过滤，
+    /// 让用户完全控制搜索词。关键词为空或经 Normalize 后为空 → 空列表。
+    /// </summary>
+    public async Task<IReadOnlyList<LrcLibSearchHit>> SearchByKeywordAsync(
+        string keyword,
+        CancellationToken cancellationToken = default)
+    {
+        keyword = LyricsTextNormalizer.Normalize(keyword);
+        if (string.IsNullOrWhiteSpace(keyword))
+        {
+            return Array.Empty<LrcLibSearchHit>();
+        }
+
+        var query = $"search?q={Uri.EscapeDataString(keyword)}";
+
+        try
+        {
+            using var response = await _httpClient.GetAsync(query, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return Array.Empty<LrcLibSearchHit>();
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var items = await JsonSerializer.DeserializeAsync<List<LrcLibSearchItem>>(stream, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (items is null || items.Count == 0)
+            {
+                return Array.Empty<LrcLibSearchHit>();
+            }
+
+            var hits = new List<LrcLibSearchHit>(items.Count);
+            foreach (var item in items)
+            {
+                if (item is null) continue;
+                hits.Add(new LrcLibSearchHit(
+                    Id: item.Id,
+                    TrackName: item.TrackName ?? string.Empty,
+                    ArtistName: item.ArtistName ?? string.Empty,
+                    AlbumName: item.AlbumName ?? string.Empty,
+                    DurationMs: (int)Math.Round(item.Duration * 1000.0),
+                    SyncedLyrics: item.SyncedLyrics,
+                    PlainLyrics: item.PlainLyrics));
+            }
+            return hits;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return Array.Empty<LrcLibSearchHit>();
+        }
+    }
+
+    /// <summary>
     /// 构造与 lrclib.net 搜索框相近的关键词：取曲名主干，仅在艺人名含 CJK 时附加艺人。
     /// </summary>
     internal static string BuildSearchQuery(string trackName, string? artistName)
