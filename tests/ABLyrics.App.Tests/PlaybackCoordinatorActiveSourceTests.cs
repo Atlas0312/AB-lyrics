@@ -77,7 +77,7 @@ public class PlaybackCoordinatorActiveSourceTests
     }
 
     [Fact]
-    public void TryRestore_WhenSourceUnavailable_StaysStopped()
+    public async Task TryRestore_WhenSourceUnavailable_StaysStopped()
     {
         var registry = new PlaybackSourceRegistry();
         var source = new FakeSource("Spotify", "Spotify") { IsAvailable = false };
@@ -85,7 +85,7 @@ public class PlaybackCoordinatorActiveSourceTests
 
         var coordinator = BuildCoordinator(registry, "Spotify");
 
-        var restored = coordinator.TryRestoreSessionAsync().GetAwaiter().GetResult();
+        var restored = await coordinator.TryRestoreSessionAsync();
 
         Assert.False(restored);
         Assert.False(coordinator.IsRunning);
@@ -93,32 +93,32 @@ public class PlaybackCoordinatorActiveSourceTests
     }
 
     [Fact]
-    public void TryRestore_WhenSourceAvailableAndConnected_MarksRestored()
+    public async Task TryRestore_WhenSourceAvailableAndConnected_MarksRestored()
     {
         var registry = new PlaybackSourceRegistry();
         registry.Register(new FakeSource("Spotify", "Spotify"));
         var coordinator = BuildCoordinator(registry, "Spotify");
 
-        var restored = coordinator.TryRestoreSessionAsync().GetAwaiter().GetResult();
+        var restored = await coordinator.TryRestoreSessionAsync();
 
         Assert.True(restored);
         Assert.True(coordinator.IsSourceConnected);
     }
 
     [Fact]
-    public void SetActiveSource_UnknownId_LeavesActiveSourceNull()
+    public async Task SetActiveSource_UnknownId_LeavesActiveSourceNull()
     {
         var registry = new PlaybackSourceRegistry();
         registry.Register(new FakeSource("Spotify", "Spotify"));
         var coordinator = BuildCoordinator(registry, "Spotify");
 
-        coordinator.SetActiveSourceAsync("Local").GetAwaiter().GetResult();
+        await coordinator.SetActiveSourceAsync("Local");
 
         Assert.Null(coordinator.ActivePlaybackSource);
     }
 
     [Fact]
-    public void SetActiveSource_ConnectThrows_KeepsPreviousActiveSource()
+    public async Task SetActiveSource_ConnectThrows_KeepsPreviousActiveSource()
     {
         var registry = new PlaybackSourceRegistry();
         var first = new FakeSource("Spotify", "Spotify");
@@ -126,21 +126,21 @@ public class PlaybackCoordinatorActiveSourceTests
         registry.Register(first);
         registry.Register(second);
         var coordinator = BuildCoordinator(registry, "Spotify");
-        coordinator.TryRestoreSessionAsync().GetAwaiter().GetResult();
+        await coordinator.TryRestoreSessionAsync();
 
-        coordinator.SetActiveSourceAsync("Local").GetAwaiter().GetResult();
+        await coordinator.SetActiveSourceAsync("Local");
 
         Assert.Same(first, coordinator.ActivePlaybackSource);
     }
 
     [Fact]
-    public void AuthenticationFailed_StopsCoordinatorAndUpdatesStatus()
+    public async Task AuthenticationFailed_StopsCoordinatorAndUpdatesStatus()
     {
         var registry = new PlaybackSourceRegistry();
         var source = new FakeSource("Spotify", "Spotify");
         registry.Register(source);
         var coordinator = BuildCoordinator(registry, "Spotify");
-        coordinator.TryRestoreSessionAsync().GetAwaiter().GetResult();
+        await coordinator.TryRestoreSessionAsync();
         coordinator.Start();
 
         Assert.True(coordinator.IsRunning);
@@ -152,7 +152,7 @@ public class PlaybackCoordinatorActiveSourceTests
     }
 
     [Fact]
-    public void AuthenticationFailed_FromStaleSource_AfterSwitch_DoesNotStop()
+    public async Task AuthenticationFailed_FromStaleSource_AfterSwitch_DoesNotStop()
     {
         var registry = new PlaybackSourceRegistry();
         var first = new FakeSource("Spotify", "Spotify");
@@ -160,8 +160,8 @@ public class PlaybackCoordinatorActiveSourceTests
         registry.Register(first);
         registry.Register(second);
         var coordinator = BuildCoordinator(registry, "Spotify");
-        coordinator.TryRestoreSessionAsync().GetAwaiter().GetResult();
-        coordinator.SetActiveSourceAsync("Local").GetAwaiter().GetResult();
+        await coordinator.TryRestoreSessionAsync();
+        await coordinator.SetActiveSourceAsync("Local");
         coordinator.Start();
 
         Assert.True(coordinator.IsRunning);

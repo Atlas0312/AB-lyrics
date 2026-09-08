@@ -84,7 +84,7 @@ public class PlaybackCoordinatorConnectTests
     /// 这个测试锁定「source.ConnectAsync 不等于开始轮询」这一契约，防止退回旧路径。
     /// </summary>
     [Fact]
-    public void RawSourceConnect_DoesNotStartPolling()
+    public async Task RawSourceConnect_DoesNotStartPolling()
     {
         var registry = new PlaybackSourceRegistry();
         var source = new FakeSource("Spotify", "Spotify");
@@ -92,7 +92,7 @@ public class PlaybackCoordinatorConnectTests
         var coordinator = BuildCoordinator(registry, "Spotify");
 
         // 模拟设置窗旧写法：直接连接 source，鉴权成功但轮询没启动。
-        source.ConnectAsync().GetAwaiter().GetResult();
+        await source.ConnectAsync();
 
         Assert.True(source.IsConnected);
         Assert.False(coordinator.IsRunning, "直接连 source 不应被视为已开始轮询（旧缺陷根因）。");
@@ -102,14 +102,14 @@ public class PlaybackCoordinatorConnectTests
     /// 修复契约：Coordinator 提供「连接 + 启动轮询」唯一入口，调用后必须立即开始轮询。
     /// </summary>
     [Fact]
-    public void ConnectActiveSource_ConnectsAndStartsPolling()
+    public async Task ConnectActiveSource_ConnectsAndStartsPolling()
     {
         var registry = new PlaybackSourceRegistry();
         var source = new FakeSource("Spotify", "Spotify");
         registry.Register(source);
         var coordinator = BuildCoordinator(registry, "Spotify");
 
-        var connected = coordinator.ConnectActiveSourceAsync().GetAwaiter().GetResult();
+        var connected = await coordinator.ConnectActiveSourceAsync();
 
         Assert.True(connected);
         Assert.True(source.IsConnected);
@@ -120,14 +120,14 @@ public class PlaybackCoordinatorConnectTests
     /// 连接失败（source 抛异常）时不得启动轮询，并返回 false。
     /// </summary>
     [Fact]
-    public void ConnectActiveSource_WhenConnectThrows_DoesNotStartPolling()
+    public async Task ConnectActiveSource_WhenConnectThrows_DoesNotStartPolling()
     {
         var registry = new PlaybackSourceRegistry();
         var source = new FakeSource("Spotify", "Spotify") { ConnectShouldThrow = true };
         registry.Register(source);
         var coordinator = BuildCoordinator(registry, "Spotify");
 
-        var connected = coordinator.ConnectActiveSourceAsync().GetAwaiter().GetResult();
+        var connected = await coordinator.ConnectActiveSourceAsync();
 
         Assert.False(connected);
         Assert.False(source.IsConnected);
@@ -138,7 +138,7 @@ public class PlaybackCoordinatorConnectTests
     /// 未配置播放来源时，连接入口应优雅返回 false，不抛异常。
     /// </summary>
     [Fact]
-    public void ConnectActiveSource_WhenNoActiveSource_ReturnsFalseGracefully()
+    public async Task ConnectActiveSource_WhenNoActiveSource_ReturnsFalseGracefully()
     {
         var registry = new PlaybackSourceRegistry();
         // 注册了一个 source，但把 initialId 指向不存在的 id → ActivePlaybackSource 为 null。
@@ -146,7 +146,7 @@ public class PlaybackCoordinatorConnectTests
         var coordinator = BuildCoordinator(registry, "NonExistent");
 
         Assert.Null(coordinator.ActivePlaybackSource);
-        var connected = coordinator.ConnectActiveSourceAsync().GetAwaiter().GetResult();
+        var connected = await coordinator.ConnectActiveSourceAsync();
 
         Assert.False(connected);
         Assert.False(coordinator.IsRunning);

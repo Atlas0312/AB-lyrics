@@ -54,21 +54,21 @@ public class LocalLyricsProviderTests : IDisposable
     }
 
     [Fact]
-    public void GetAsync_ReturnsNullWhenMissing()
+    public async Task GetAsync_ReturnsNullWhenMissing()
     {
         var provider = NewProvider();
-        var result = provider.GetAsync(TrackNoAlbum()).GetAwaiter().GetResult();
+        var result = await provider.GetAsync(TrackNoAlbum());
         Assert.Null(result);
     }
 
     [Fact]
-    public void ImportAsync_CopiesFileWithExpectedName()
+    public async Task ImportAsync_CopiesFileWithExpectedName()
     {
         var provider = NewProvider();
         var source = Path.Combine(_dir, "source.lrc");
         File.WriteAllText(source, "[00:01.00] hello");
 
-        provider.ImportAsync(source, TrackNoAlbum()).GetAwaiter().GetResult();
+        await provider.ImportAsync(source, TrackNoAlbum());
 
         var dest = Path.Combine(_dir, "Artist - Song.lrc");
         Assert.True(File.Exists(dest));
@@ -76,7 +76,7 @@ public class LocalLyricsProviderTests : IDisposable
     }
 
     [Fact]
-    public void ImportAsync_OverwritesExisting()
+    public async Task ImportAsync_OverwritesExisting()
     {
         var provider = NewProvider();
         var dest = Path.Combine(_dir, "Artist - Song.lrc");
@@ -84,36 +84,36 @@ public class LocalLyricsProviderTests : IDisposable
         var source = Path.Combine(_dir, "source.lrc");
         File.WriteAllText(source, "new content");
 
-        provider.ImportAsync(source, TrackNoAlbum()).GetAwaiter().GetResult();
+        await provider.ImportAsync(source, TrackNoAlbum());
 
         Assert.Equal("new content", File.ReadAllText(dest));
     }
 
     [Fact]
-    public void ImportAsync_SanitizesInvalidChars()
+    public async Task ImportAsync_SanitizesInvalidChars()
     {
         var provider = NewProvider();
         var source = Path.Combine(_dir, "source.lrc");
         File.WriteAllText(source, "x");
 
-        provider.ImportAsync(source, new TrackInfo
+        await provider.ImportAsync(source, new TrackInfo
         {
             Id = "t2",
             Name = "Bad/Name:1",
             Artist = "A|B",
-        }).GetAwaiter().GetResult();
+        });
 
         var expected = Path.Combine(_dir, "A_B - Bad_Name_1.lrc");
         Assert.True(File.Exists(expected));
     }
 
     [Fact]
-    public void GetAsync_ReadsContentWhenPresent()
+    public async Task GetAsync_ReadsContentWhenPresent()
     {
         var provider = NewProvider();
         File.WriteAllText(Path.Combine(_dir, "Artist - Song.lrc"), "lyrics body");
 
-        var result = provider.GetAsync(TrackNoAlbum()).GetAwaiter().GetResult();
+        var result = await provider.GetAsync(TrackNoAlbum());
         Assert.NotNull(result);
         Assert.Equal("Local", result!.Source);
         Assert.Equal("lyrics body", result.SyncedLyrics);
@@ -121,31 +121,31 @@ public class LocalLyricsProviderTests : IDisposable
     }
 
     [Fact]
-    public void GetAsync_WithAlbumPresent_FindsAlbumNamedFile()
+    public async Task GetAsync_WithAlbumPresent_FindsAlbumNamedFile()
     {
         var provider = NewProvider();
         var expected = Path.Combine(_dir, "Artist - Album - Song.lrc");
         File.WriteAllText(expected, "album body");
 
-        var result = provider.GetAsync(Track()).GetAwaiter().GetResult();
+        var result = await provider.GetAsync(Track());
         Assert.NotNull(result);
         Assert.Equal("album body", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void GetAsync_WithAlbumPresent_FallsBackToLegacyFileWhenNewMissing()
+    public async Task GetAsync_WithAlbumPresent_FallsBackToLegacyFileWhenNewMissing()
     {
         var provider = NewProvider();
         var legacy = Path.Combine(_dir, "Artist - Song.lrc");
         File.WriteAllText(legacy, "legacy body");
 
-        var result = provider.GetAsync(Track()).GetAwaiter().GetResult();
+        var result = await provider.GetAsync(Track());
         Assert.NotNull(result);
         Assert.Equal("legacy body", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void GetAsync_WithAlbumPresent_NewWinsOverLegacyWhenBothPresent()
+    public async Task GetAsync_WithAlbumPresent_NewWinsOverLegacyWhenBothPresent()
     {
         var provider = NewProvider();
         var album = Path.Combine(_dir, "Artist - Album - Song.lrc");
@@ -153,68 +153,68 @@ public class LocalLyricsProviderTests : IDisposable
         File.WriteAllText(album, "album body");
         File.WriteAllText(legacy, "legacy body");
 
-        var result = provider.GetAsync(Track()).GetAwaiter().GetResult();
+        var result = await provider.GetAsync(Track());
         Assert.NotNull(result);
         Assert.Equal("album body", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void GetAsync_AlbumEmpty_FindsLegacyFile()
+    public async Task GetAsync_AlbumEmpty_FindsLegacyFile()
     {
         var provider = NewProvider();
         var legacy = Path.Combine(_dir, "Artist - Song.lrc");
         File.WriteAllText(legacy, "legacy body");
 
-        var result = provider.GetAsync(TrackNoAlbum()).GetAwaiter().GetResult();
+        var result = await provider.GetAsync(TrackNoAlbum());
         Assert.NotNull(result);
         Assert.Equal("legacy body", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void GetAsync_AlbumEmpty_DoesNotMatchAlbumSuffixedFile()
+    public async Task GetAsync_AlbumEmpty_DoesNotMatchAlbumSuffixedFile()
     {
         var provider = NewProvider();
         var album = Path.Combine(_dir, "Artist - Album - Song.lrc");
         File.WriteAllText(album, "album body");
 
-        var result = provider.GetAsync(TrackNoAlbum()).GetAwaiter().GetResult();
+        var result = await provider.GetAsync(TrackNoAlbum());
         Assert.Null(result);
     }
 
     [Fact]
-    public void ImportAsync_WithAlbum_WritesAlbumNamedFile()
+    public async Task ImportAsync_WithAlbum_WritesAlbumNamedFile()
     {
         var provider = NewProvider();
         var source = Path.Combine(_dir, "source.lrc");
         File.WriteAllText(source, "x");
 
-        provider.ImportAsync(source, Track()).GetAwaiter().GetResult();
+        await provider.ImportAsync(source, Track());
 
         var dest = Path.Combine(_dir, "Artist - Album - Song.lrc");
         Assert.True(File.Exists(dest));
     }
 
     [Fact]
-    public void ImportAsync_AlbumEmpty_WritesLegacyFileName()
+    public async Task ImportAsync_AlbumEmpty_WritesLegacyFileName()
     {
         var provider = NewProvider();
         var source = Path.Combine(_dir, "source.lrc");
         File.WriteAllText(source, "x");
 
-        provider.ImportAsync(source, TrackNoAlbum()).GetAwaiter().GetResult();
+        await provider.ImportAsync(source, TrackNoAlbum());
 
         var dest = Path.Combine(_dir, "Artist - Song.lrc");
         Assert.True(File.Exists(dest));
     }
 
     [Fact]
-    public void ImportAsync_VeryLongAlbum_TruncatesSafely()
+    public async Task ImportAsync_VeryLongAlbum_TruncatesSafely()
     {
         var provider = NewProvider();
         var source = Path.Combine(_dir, "source.lrc");
         File.WriteAllText(source, "x");
 
-        provider.ImportAsync(source, Track(album: new string('a', 500))).GetAwaiter().GetResult();
+        await provider.ImportAsync(source, Track(album: new string('a', 500)));
 
         // 不抛异常 + 至少有一个非 source 的 .lrc 文件写入 + 文件名长度受控
         var written = Directory.EnumerateFiles(_dir, "*.lrc")
@@ -228,7 +228,7 @@ public class LocalLyricsProviderTests : IDisposable
     }
 
     [Fact]
-    public void ImportAsync_LongTotal_TruncatesAlbumNotName()
+    public async Task ImportAsync_LongTotal_TruncatesAlbumNotName()
     {
         var provider = NewProvider();
         var source = Path.Combine(_dir, "source.lrc");
@@ -244,7 +244,7 @@ public class LocalLyricsProviderTests : IDisposable
             Artist = "Artist",
             Album = longAlbum,
         };
-        provider.ImportAsync(source, track).GetAwaiter().GetResult();
+        await provider.ImportAsync(source, track);
 
         var written = Directory.EnumerateFiles(_dir, "*.lrc")
             .Where(f => !string.Equals(Path.GetFileName(f), "source.lrc", StringComparison.OrdinalIgnoreCase))
@@ -259,44 +259,44 @@ public class LocalLyricsProviderTests : IDisposable
     }
 
     [Fact]
-    public void GetAsync_SimplifiedTrack_MatchesTraditionalFileName()
+    public async Task GetAsync_SimplifiedTrack_MatchesTraditionalFileName()
     {
         var provider = NewProvider();
         var traditional = ChineseFilenameMatcher.ToTraditional("周杰伦 - 晴天.lrc");
         File.WriteAllText(Path.Combine(_dir, traditional), "trad body");
 
-        var result = provider.GetAsync(new TrackInfo
+        var result = await provider.GetAsync(new TrackInfo
         {
             Id = "cn1",
             Artist = "周杰伦",
             Name = "晴天",
             Album = string.Empty,
-        }).GetAwaiter().GetResult();
+        });
 
         Assert.NotNull(result);
         Assert.Equal("trad body", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void GetAsync_TraditionalTrack_MatchesSimplifiedFileName()
+    public async Task GetAsync_TraditionalTrack_MatchesSimplifiedFileName()
     {
         var provider = NewProvider();
         File.WriteAllText(Path.Combine(_dir, "周杰伦 - 晴天.lrc"), "simp body");
 
-        var result = provider.GetAsync(new TrackInfo
+        var result = await provider.GetAsync(new TrackInfo
         {
             Id = "cn2",
             Artist = ChineseFilenameMatcher.ToTraditional("周杰伦"),
             Name = ChineseFilenameMatcher.ToTraditional("晴天"),
             Album = string.Empty,
-        }).GetAwaiter().GetResult();
+        });
 
         Assert.NotNull(result);
         Assert.Equal("simp body", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void GetAsync_BothScriptsPresent_PrefersSimplifiedFileName()
+    public async Task GetAsync_BothScriptsPresent_PrefersSimplifiedFileName()
     {
         var provider = NewProvider();
         var simp = "周杰伦 - 晴天.lrc";
@@ -304,51 +304,51 @@ public class LocalLyricsProviderTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, simp), "simp body");
         File.WriteAllText(Path.Combine(_dir, trad), "trad body");
 
-        var result = provider.GetAsync(new TrackInfo
+        var result = await provider.GetAsync(new TrackInfo
         {
             Id = "cn3",
             Artist = "周杰伦",
             Name = "晴天",
             Album = string.Empty,
-        }).GetAwaiter().GetResult();
+        });
 
         Assert.NotNull(result);
         Assert.Equal("simp body", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void GetAsync_WithAlbum_LegacyTraditionalFallback()
+    public async Task GetAsync_WithAlbum_LegacyTraditionalFallback()
     {
         var provider = NewProvider();
         var legacyTrad = ChineseFilenameMatcher.ToTraditional("周杰伦 - 晴天.lrc");
         File.WriteAllText(Path.Combine(_dir, legacyTrad), "legacy trad");
 
-        var result = provider.GetAsync(new TrackInfo
+        var result = await provider.GetAsync(new TrackInfo
         {
             Id = "cn4",
             Artist = "周杰伦",
             Name = "晴天",
             Album = "范特西",
-        }).GetAwaiter().GetResult();
+        });
 
         Assert.NotNull(result);
         Assert.Equal("legacy trad", result!.SyncedLyrics);
     }
 
     [Fact]
-    public void ImportAsync_StillUsesRawMetadataFileName()
+    public async Task ImportAsync_StillUsesRawMetadataFileName()
     {
         var provider = NewProvider();
         var source = Path.Combine(_dir, "source.lrc");
         File.WriteAllText(source, "x");
 
-        provider.ImportAsync(source, new TrackInfo
+        await provider.ImportAsync(source, new TrackInfo
         {
             Id = "cn5",
             Artist = "周杰伦",
             Name = "晴天",
             Album = string.Empty,
-        }).GetAwaiter().GetResult();
+        });
 
         Assert.True(File.Exists(Path.Combine(_dir, "周杰伦 - 晴天.lrc")));
     }

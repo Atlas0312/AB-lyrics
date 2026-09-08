@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using ABLyrics.App.Configuration;
 using ABLyrics.App.Models;
@@ -80,7 +81,12 @@ public sealed class LocalLyricsSearchProvider
         {
             string content;
             try { content = File.ReadAllText(path); }
-            catch { continue; }
+            catch (Exception ex)
+            {
+                // 单个文件解析失败（编码/格式异常）：跳过该文件继续下一个，不影响整个搜索。
+                Debug.WriteLine($"[LocalLyricsSearchProvider] 跳过无法解析的歌词文件: {ex.Message}");
+                continue;
+            }
             result.Add(new LyricsCandidate
             {
                 Source = "Local",

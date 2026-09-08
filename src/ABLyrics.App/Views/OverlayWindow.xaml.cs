@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using ABLyrics.App.Configuration;
@@ -90,15 +89,13 @@ public partial class OverlayWindow : Window
     {
         if (e.ClickCount == 2)
         {
-            var trackId = _coordinator.GetCurrentTrackId();
-            if (string.IsNullOrWhiteSpace(trackId)) return;
-
-            try
-            {
-                Process.Start(new ProcessStartInfo("spotify:track:" + trackId) { UseShellExecute = true });
-            }
-            catch { }
+            OpenSpotifyTrack();
         }
+    }
+
+    private void OpenSpotifyTrack()
+    {
+        SpotifyLauncher.OpenTrack(_coordinator.GetCurrentTrackId());
     }
 
     private void OnDragStart(object sender, MouseButtonEventArgs e)
