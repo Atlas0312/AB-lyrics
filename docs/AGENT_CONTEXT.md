@@ -39,6 +39,9 @@ dotnet test  ABLyrics.sln
 | 候选 UI 主窗口 | `Views/LyricsCandidatePickerWindow.xaml` | 单例 + Show/Hide |
 | 候选对比列 | `Views/CandidateColumnView.xaml` | 单列：prev / curr / next 三行 |
 | AppBar / Overlay | `Views/AppBarWindow.xaml(.cs)` / `Views/OverlayWindow.xaml(.cs)` | 主显示窗 |
+| 播放快照状态 | `Services/PlaybackSnapshotState.cs` | 绝封快照锁（_isPlaying/_lastProgressMs/_lastSampleAt），轮询线程写 / UI 插值线程读 |
+| 调试转储 | `Services/DebugDumpBuilder.cs` | 纯函数：同步排查快照格式化（输入由 `DebugDumpData` 提供） |
+| Spotify 启动 | `Services/SpotifyLauncher.cs` | 打开曲目 URI，吞异常改记日志 |
 
 ## 4. 配置 / 存储路径
 
@@ -112,6 +115,7 @@ dotnet test  ABLyrics.sln
 
 ## 9. 风险与注意
 
+- `PlaybackCoordinator` 仍是唯一门面类（稳进型重构，不做类拆分）：快照锁已绝封入 `PlaybackSnapshotState`，调试转储已迁出 `DebugDumpBuilder`，但对外行为与事件语义不变。
 - `PlaybackCoordinator.PollAsync` 在 UI 线程触发的事件必须 `Dispatcher.BeginInvoke` 后再访问 WPF 元素。
 - `LrcLibClient` 是 `internal sealed`，测试通过 `internal LyricsSearchService(AppSettings, LrcLibClient)` 构造替身。
 - WPF-UI 3.x：`FluentWindow` / `Card` / `NavigationView` / `ToggleSwitch` 均在 `http://schemas.lepo.co/wpfui/2022/xaml`。

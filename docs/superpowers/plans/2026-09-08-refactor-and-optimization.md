@@ -313,32 +313,32 @@ git commit -m "refactor: 抽取 PlaybackSnapshotState 封装快照锁，保持�
 
 **背景：** `TryBuildLyricsDebugDump`(line 193) 与 `AppendOriginDebug`(line 292) 是无状态纯函数，抽取风险极低。
 
-- [ ] **Step 1: 先读源码确认纯函数边界**
+- [x] **Step 1: 先读源码确认纯函数边界**
 
 ```bash
 (Get-Content src/ABLyrics.App/Services/PlaybackCoordinator.cs)[193..345]
 ```
 Expected: 确认方法只依赖入参（不访问实例字段则纯函数；若访问字段需把依赖作为参数传入）。
 
-- [ ] **Step 2: 写失败测试**
+- [x] **Step 2: 写失败测试**
 
 创建 `tests/ABLyrics.App.Tests/DebugDumpBuilderTests.cs`，覆盖 `TryBuildLyricsDebugDump`/`AppendOriginDebug` 的输入→输出格式。
 
-- [ ] **Step 3: 运行确认失败**
+- [x] **Step 3: 运行确认失败**
 
 ```bash
 dotnet test ABLyrics.sln --filter "FullyQualifiedName~DebugDumpBuilderTests" -v q 2>&1 | Select-Object -Last 5
 ```
 
-- [ ] **Step 4: 实现 DebugDumpBuilder 静态纯函数**
+- [x] **Step 4: 实现 DebugDumpBuilder 静态纯函数**
 
 创建 `src/ABLyrics.App/Services/DebugDumpBuilder.cs`，把两个方法以静态纯函数形式搬入。签名按实际依赖设计（依赖的字段作为参数传入）。
 
-- [ ] **Step 5: 迁移 PlaybackCoordinator 调用**
+- [x] **Step 5: 迁移 PlaybackCoordinator 调用**
 
 `TryBuildLyricsDebugDump`/`AppendOriginDebug` 改为调用 `DebugDumpBuilder`（保持对外行为与返回字符串格式不变）。
 
-- [ ] **Step 6: 全量测试**
+- [x] **Step 6: 全量测试**
 
 ```bash
 dotnet build ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 6
@@ -346,12 +346,15 @@ dotnet test ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 3
 ```
 Expected: 0 错误，245 全绿。
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/ABLyrics.App/Services/DebugDumpBuilder.cs src/ABLyrics.App/Services/PlaybackCoordinator.cs tests/ABLyrics.App.Tests/DebugDumpBuilderTests.cs
 git commit -m "refactor: 抽 DebugDumpBuilder 纯函数，隔离调试转储逻辑"
 ```
+
+> 注（实施）：TryBuildLyricsDebugDump 依赖大量实例状态，非严格纯函数。建 DebugDumpData record 承载全部输入（candidate/track/进度快照/显示行/来源），DebugDumpBuilder.TryBuild(data) 成为可单测纯函数；FormatClock/FormatLrcTag/AppendOriginDebug 一并迁入。
+> 全量 260 测试（含 9 debugdump 新增）绿。跑全量时观察到 2 个既有 flaky（LocalSource_BehaviorOff_StillTracksInDedupSet 与 ApplyCandidateAsync_LoadedCandidate_DrivesEngineGetFrame），单跑与重跑全绿，与本次改动无关。
 
 ---
 
@@ -359,7 +362,7 @@ git commit -m "refactor: 抽 DebugDumpBuilder 纯函数，隔离调试转储逻�
 
 ### Task 6: 最终验证 + 更新文档
 
-- [ ] **Step 1: 全量构建 + 测试**
+- [x] **Step 1: 全量构建 + 测试**
 
 ```bash
 dotnet build ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 6
@@ -367,19 +370,19 @@ dotnet test ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 3
 ```
 Expected: 0 错误 / 0 警告，245 全绿。
 
-- [ ] **Step 2: 记录重构结果到 docs/AGENT_CONTEXT.md**
+- [x] **Step 2: 记录重构结果到 docs/AGENT_CONTEXT.md**
 
 更新 `docs/AGENT_CONTEXT.md`：
 - 模块清单新增 `PlaybackSnapshotState` / `DebugDumpBuilder` / `SpotifyLauncher`。
 - 说明 `PlaybackCoordinator` 仍是门面，快照锁已封装。
 
-- [ ] **Step 3: 最终 Commit**
+- [x] **Step 3: 最终 Commit**
 
 ```bash
 git add docs/AGENT_CONTEXT.md
 git commit -m "docs: 记录重构后模块清单"
 ```
 
-- [ ] **Step 4: 汇总验证报告给用户**
+- [x] **Step 4: 汇总验证报告给用户**
 
 报告：构建/测试结果、各阶段 commit、死锁铁律是否保留、外部行为无回归。
