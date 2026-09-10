@@ -155,8 +155,9 @@ internal sealed class LyricsSearchService : ILyricsSearchService
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
+            RequestErrorLogger.Log("Netease", "SearchNeteaseByKeywordAsync", "", ex);
             return Array.Empty<LyricsCandidate>();
         }
     }
@@ -252,8 +253,9 @@ internal sealed class LyricsSearchService : ILyricsSearchService
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
+            RequestErrorLogger.Log("Netease", "SearchNeteaseAsync", "", ex);
             // 与 LyricsService.FetchFromNetEaseAsync 同样的容错：网络问题不应拖累搜索流程
             return Array.Empty<LyricsCandidate>();
         }
@@ -267,8 +269,9 @@ internal sealed class LyricsSearchService : ILyricsSearchService
             cts.CancelAfter(TimeSpan.FromSeconds(5));
             return await _lrcLibClient.ProbeAsync(cts.Token).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
+            RequestErrorLogger.Log("LRCLIB", "ProbeLrclibAsync", "", ex);
             return false;
         }
     }
@@ -305,8 +308,9 @@ internal sealed class LyricsSearchService : ILyricsSearchService
             await api.SearchNew("test").ConfigureAwait(false);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            RequestErrorLogger.Log("Netease", "ProbeNeteaseAsync", "", ex);
             return false;
         }
     }

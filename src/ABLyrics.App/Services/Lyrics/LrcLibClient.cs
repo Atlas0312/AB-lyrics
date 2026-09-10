@@ -153,8 +153,9 @@ internal sealed class LrcLibClient
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
+            RequestErrorLogger.Log("LRCLIB", "SearchAsync", query, ex);
             // 网络异常 / JSON 损坏 → 空列表，让上层做兜底
             return Array.Empty<LrcLibSearchHit>();
         }
@@ -213,8 +214,9 @@ internal sealed class LrcLibClient
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
+            RequestErrorLogger.Log("LRCLIB", "SearchByKeywordAsync", query, ex);
             return Array.Empty<LrcLibSearchHit>();
         }
     }
@@ -286,8 +288,9 @@ internal sealed class LrcLibClient
                 .ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
-        catch
+        catch (Exception ex)
         {
+            RequestErrorLogger.Log("LRCLIB", "ProbeAsync", "", ex);
             return false;
         }
     }
