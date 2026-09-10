@@ -362,17 +362,12 @@ public class PlaybackCoordinatorOverrideTests
         };
 
         // 模拟播放进度已经走到 1.5s 之后，确保 UpdateLyricFrame 能命中候选行
-        // 设置 _isPlaying=true + _lastProgressMs=1600（验证触发 UpdateLyricFrame 后立即刷出 CurrentLine）
-        var playingField = typeof(PlaybackCoordinator).GetField(
-            "_isPlaying", BindingFlags.NonPublic | BindingFlags.Instance);
-        var lastProgressField = typeof(PlaybackCoordinator).GetField(
-            "_lastProgressMs", BindingFlags.NonPublic | BindingFlags.Instance);
-        var lastSampleField = typeof(PlaybackCoordinator).GetField(
-            "_lastSampleAt", BindingFlags.NonPublic | BindingFlags.Instance);
-        playingField!.SetValue(coordinator, true);
-        // _syncOffsetMs=150（默认）会扣掉；将 _lastProgressMs 设为 1800 保证插值后仍 >= 1500（候选首句时间）
-        lastProgressField!.SetValue(coordinator, 1800L);
-        lastSampleField!.SetValue(coordinator, DateTimeOffset.UtcNow);
+        // 设置播放中 + 进度（快照字段已封装进 PlaybackSnapshotState，反射调用其 UpdateSample）
+        var snapshotField = typeof(PlaybackCoordinator).GetField(
+            "_snapshotState", BindingFlags.NonPublic | BindingFlags.Instance);
+        var snapshot = (PlaybackSnapshotState)snapshotField!.GetValue(coordinator)!;
+        // _syncOffsetMs=150（默认）会扣掉；设进度 1800 保证插值后仍 >= 1500（候选首句时间）
+        snapshot.UpdateSample(true, 1800L, DateTimeOffset.UtcNow);
 
         // 关键断言 #1：订阅了 ProgressMsChanged 后调 ApplyCandidate，事件应立刻触发
         var received = new List<long>();
@@ -538,15 +533,10 @@ public class PlaybackCoordinatorOverrideTests
         await InvokeLoadTrackAsync(coordinator, track);
 
         // 让播放进度走到 1500ms 后，确保主引擎 GetFrame 命中候选首句
-        var playingField = typeof(PlaybackCoordinator).GetField(
-            "_isPlaying", BindingFlags.NonPublic | BindingFlags.Instance);
-        var lastProgressField = typeof(PlaybackCoordinator).GetField(
-            "_lastProgressMs", BindingFlags.NonPublic | BindingFlags.Instance);
-        var lastSampleField = typeof(PlaybackCoordinator).GetField(
-            "_lastSampleAt", BindingFlags.NonPublic | BindingFlags.Instance);
-        playingField!.SetValue(coordinator, true);
-        lastProgressField!.SetValue(coordinator, 1800L);
-        lastSampleField!.SetValue(coordinator, DateTimeOffset.UtcNow);
+        var snapshot = (PlaybackSnapshotState)typeof(PlaybackCoordinator)
+            .GetField("_snapshotState", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(coordinator)!;
+        snapshot.UpdateSample(true, 1800L, DateTimeOffset.UtcNow);
 
         // 故意构造一个含繁体的 candidate —— 模拟"调用方忘做 t2s"或"覆盖项恢复路径"。
         var candidate = new LyricsCandidate

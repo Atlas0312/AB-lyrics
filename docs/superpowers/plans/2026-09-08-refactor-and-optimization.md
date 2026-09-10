@@ -23,7 +23,7 @@
 
 **背景：** 构建 38 条警告全部是 xUnit1031。涉及 `.Result`/`.Wait()`/`.GetAwaiter().GetResult()` 共 31 处（LocalLyricsProviderTests 19、ActiveSourceTests 8、ConnectTests 4）。
 
-- [ ] **Step 1: 定位所有阻塞调用**
+- [x] **Step 1: 定位所有阻塞调用**
 
 在 worktree 内运行：
 ```bash
@@ -33,7 +33,7 @@ Get-ChildItem tests -Recurse -Filter *.cs | Where-Object { $_.FullName -notmatch
 ```
 Expected: 列出 31 条高亮行，分布在上述 3 个文件。
 
-- [ ] **Step 2: 逐个改成 await**
+- [x] **Step 2: 逐个改成 await**
 
 **铁律（C# async 测试改造规则）：**
 - 若测试方法签名是 `void` 且调用了 `.Result` → 改为 `async Task` 方法 + `.Result` 前的表达式加 `await`。
@@ -49,7 +49,7 @@ var r = await provider.LoadAsync(...);
 ```
 并同步把方法签名 `public void X()` → `public async Task X()`。
 
-- [ ] **Step 3: 运行测试确认仍全绿**
+- [x] **Step 3: 运行测试确认仍全绿**
 
 ```bash
 dotnet build ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 6
@@ -61,7 +61,7 @@ dotnet test ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 3
 ```
 Expected: `已通过!` 245 全绿。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add tests/ABLyrics.App.Tests/
@@ -81,7 +81,7 @@ git commit -m "test: 测试阻塞 async 调用改 await，消除 xUnit1031 警�
 
 **背景：** AppBarWindow 与 OverlayWindow 各有一段几乎相同的 `Process.Start("spotify:track:"+id)` try/catch。
 
-- [ ] **Step 1: 创建 SpotifyLauncher 服务**
+- [x] **Step 1: 创建 SpotifyLauncher 服务**
 
 创建 `src/ABLyrics.App/Services/SpotifyLauncher.cs`：
 ```csharp
@@ -108,7 +108,7 @@ public static class SpotifyLauncher
 }
 ```
 
-- [ ] **Step 2: 改造两处调用点**
+- [x] **Step 2: 改造两处调用点**
 
 `AppBarWindow.xaml.cs` 的 `OpenSpotifyTrack()` 方法体替换为：
 ```csharp
@@ -121,7 +121,7 @@ private void OpenSpotifyTrack()
 
 删除原 try/catch 块。若 `using System.Diagnostics;` 因此变为未使用 → 移除。
 
-- [ ] **Step 3: 构建 + 测试**
+- [x] **Step 3: 构建 + 测试**
 
 ```bash
 dotnet build ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 6
@@ -133,7 +133,7 @@ dotnet test ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 3
 ```
 Expected: 245 全绿。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/ABLyrics.App/Services/SpotifyLauncher.cs src/ABLyrics.App/Views/AppBarWindow.xaml.cs src/ABLyrics.App/Views/OverlayWindow.xaml.cs
@@ -145,14 +145,14 @@ git commit -m "refactor: 抽取 SpotifyLauncher 消除重复代码，吞异常�
 **Files:**
 - Modify: `src/ABLyrics.App/Services/Lyrics/LocalLyricsSearchProvider.cs:83`
 
-- [ ] **Step 1: 读取上下文确认语义**
+- [x] **Step 1: 读取上下文确认语义**
 
 ```bash
 (Get-Content src/ABLyrics.App/Services/Lyrics/LocalLyricsSearchProvider.cs)[70..95]
 ```
 Expected: 确认 `catch { continue; }` 是"某文件解析失败跳过该文件，继续下一个"。
 
-- [ ] **Step 2: 加注释说明 + 记录日志**
+- [x] **Step 2: 加注释说明 + 记录日志**
 
 把 `catch { continue; }` 改为带注释与日志的版本（保持 continue 语义）：
 ```csharp
@@ -165,7 +165,7 @@ catch (Exception ex)
 ```
 若该文件无 `using System.Diagnostics;`，补充。
 
-- [ ] **Step 3: 构建 + 测试**
+- [x] **Step 3: 构建 + 测试**
 
 ```bash
 dotnet build ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 6
@@ -173,7 +173,7 @@ dotnet test ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 3
 ```
 Expected: 0 错误，245 全绿。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/ABLyrics.App/Services/Lyrics/LocalLyricsSearchProvider.cs
@@ -193,7 +193,7 @@ git commit -m "refactor: LocalLyricsSearchProvider 吞异常补注释与日志"
 
 **背景（关键风险点）：** `_stateLock` 保护的快照字段（`_isPlaying`/`_lastProgressMs`/`_lastSampleAt`/以及进度的读取 `GetInterpolatedProgressMs`/`SnapshotCurrentTrack`）是并发脆弱位置，也是测试反射调用热点。抽取必须**保持锁内不触发 UI 事件的铁律**，并逐步迁移、每步跑测试。
 
-- [ ] **Step 1: 先写 PlaybackSnapshotState 的失败测试**
+- [x] **Step 1: 先写 PlaybackSnapshotState 的失败测试**
 
 创建 `tests/ABLyrics.App.Tests/PlaybackSnapshotStateTests.cs`，覆盖：
 - `UpdateSample(isPlaying, progressMs)` 更新后 `GetInterpolatedProgressMs(elapsedSinceSampleMs)` 正确插值
@@ -207,14 +207,14 @@ git commit -m "refactor: LocalLyricsSearchProvider 吞异常补注释与日志"
 (Get-Content src/ABLyrics.App/Services/PlaybackCoordinator.cs)[970..1001]
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 ```bash
 dotnet test ABLyrics.sln --filter "FullyQualifiedName~PlaybackSnapshotStateTests" -v q 2>&1 | Select-Object -Last 5
 ```
 Expected: FAIL（PlaybackSnapshotState 不存在）。
 
-- [ ] **Step 3: 实现 PlaybackSnapshotState**
+- [x] **Step 3: 实现 PlaybackSnapshotState**
 
 创建 `src/ABLyrics.App/Services/PlaybackSnapshotState.cs`：
 ```csharp
@@ -263,14 +263,16 @@ public sealed class PlaybackSnapshotState
 
 > **重要：实现必须与现有 `GetInterpolatedProgressMs` 语义完全一致。** 先读源码 line 971-1001 的真实插值公式（含 `_lastSampleAt` 时间差计算），把实际公式搬进来，不要照抄上面占位。测试也要按真实公式断言。
 
-- [ ] **Step 4: 运行测试确认通过**
+> 注（实施）：真实插值公式依赖 `_syncOffsetMs`（UI 配置，非并发热点）与 `PollIntervalMs*4` 钳制。`PlaybackSnapshotState.GetInterpolatedProgressMs(elapsed, syncOffsetMs, clampMs)` 用参数注入这两项，保持快照对象纯状态职责，忠实复刻原公式（非播放 clamp 0 / 播放插值+钳制）。
+
+- [x] **Step 4: 运行测试确认通过**
 
 ```bash
 dotnet test ABLyrics.sln --filter "FullyQualifiedName~PlaybackSnapshotStateTests" -v q 2>&1 | Select-Object -Last 5
 ```
 Expected: PASS。
 
-- [ ] **Step 5: 迁移 PlaybackCoordinator 使用该状态对象**
+- [x] **Step 5: 迁移 PlaybackCoordinator 使用该状态对象**
 
 把 `PlaybackCoordinator` 中：
 - 字段 `_isPlaying`/`_lastProgressMs`/`_lastSampleAt` 与相关 `lock(_stateLock)` 快照块 → 替换为 `PlaybackSnapshotState _snapshotState` 实例的调用。
@@ -281,7 +283,7 @@ Expected: PASS。
 - **锁外触发事件**：轮询线程 `IsPlayingChanged`/`IsPlaying` 状态变化的判等与事件触发必须在锁外完成，调用前先 `ReadIsPlaying()` 读旧值比较。
 - `_stateLock` 可能仍被其它字段使用 → **保留 `_stateLock` 不动**，只把"快照三字段"迁出；不要删除可能仍在用的锁。逐个确认每个 `lock(_stateLock)` 块里还有没有其它字段。
 
-- [ ] **Step 6: 全量测试**
+- [x] **Step 6: 全量测试**
 
 ```bash
 dotnet build ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 6
@@ -289,12 +291,14 @@ dotnet test ABLyrics.sln -v q --nologo 2>&1 | Select-Object -Last 3
 ```
 Expected: 0 错误，245 全绿。（如因迁移导致个别反射测试调整，同步修改并保持全绿。）
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/ABLyrics.App/Services/PlaybackSnapshotState.cs src/ABLyrics.App/Services/PlaybackCoordinator.cs tests/ABLyrics.App.Tests/PlaybackSnapshotStateTests.cs
 git commit -m "refactor: 抽取 PlaybackSnapshotState 封装快照锁，保持死锁铁律"
 ```
+
+> 注（实施）：迁移时 3 个反射测试（LoadLyricsAsyncMatrixTests.SetPlayingProgress 与 PlaybackCoordinatorOverrideTests 两处）通过反射直接 SetValue 到已删除的 _isPlaying/_lastProgressMs/_lastSampleAt 字段导致 NRE，已改为反射取得 _snapshotState 并调用其 public UpdateSample。全量 251 测试（含 6 新增）全绿。
 
 ---
 

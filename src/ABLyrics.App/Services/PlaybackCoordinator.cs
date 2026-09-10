@@ -22,7 +22,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     private readonly object _localPromptLock = new();
     //
     // 播放/进度/歌词帧共享状态锁：
-    // 保护「跨线程读写」的快照字段（_isPlaying/_lastProgressMs/_lastSampleAt）与歌词引擎（_syncEngine）。
+    // 保护「跨线程读写」的状态（播放快照 PlaybackSnapshotState）与歌词引擎（_syncEngine）。
     // 轮询线程（System.Timers.Timer）写、UI 插值线程（DispatcherTimer）读。
     // 铁律：临界区内绝不能触发会阻塞 UI 的事件（如 SetField→PropertyChanged→Dispatcher.Invoke），
     // 否则轮询线程持锁等 UI、UI 等锁 → 死锁。事件一律在锁外触发。
@@ -47,11 +47,12 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     private string? _loadedTrackId;
     private int _trackDurationMs;
     private string _trackAlbum = string.Empty;
-    private long _lastProgressMs;
-    private DateTimeOffset _lastSampleAt = DateTimeOffset.UtcNow;
-    private bool _isPlaying;
     private int _pollInFlight;
     private DateTimeOffset _rateLimitedUntil = DateTimeOffset.MinValue;
+
+    // 播放/进度状态快照：轮询线程写、UI 插值线程读，锁封装在 PlaybackSnapshotState 内。
+    // 铁律：本对象的读/更新绝不触发 UI 事件，状态变化判等与 IsPlayingChanged 触发由调用方在锁外完成。
+    private readonly PlaybackSnapshotState _snapshotState = new();
 
     private int _syncOffsetMs = 150;
 
@@ -179,7 +180,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _shouldCenterTrackInfo, value);
     }
 
-    public bool IsPlaying => _isPlaying;
+    public bool IsPlaying => _snapshotState.ReadIsPlaying();
     public IReadOnlyList<string> AvailableSources => _lyricsService.AvailableSources;
     public string? GetCurrentTrackId() => _loadedTrackId;
 
@@ -201,7 +202,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
         var sb = new System.Text.StringBuilder(rawText.Length + 2048);
         var interpolated = GetInterpolatedProgressMs();
-        var sampleAgeMs = (long)(DateTimeOffset.UtcNow - _lastSampleAt).TotalMilliseconds;
+        var sampleAgeMs = _snapshotState.GetLastSampleAgeMs(DateTimeOffset.UtcNow);
 
         sb.AppendLine("=== ABLyrics Lyrics Sync Debug Dump ===");
         sb.AppendLine($"ExportedAt: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz}");
@@ -220,9 +221,10 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
         sb.AppendLine();
         sb.AppendLine("--- Sync State (why may be off) ---");
-        sb.AppendLine($"IsPlaying: {_isPlaying}");
+        sb.AppendLine($"IsPlaying: {_snapshotState.ReadIsPlaying()}");
         sb.AppendLine($"SyncOffsetMs: {_syncOffsetMs}");
-        sb.AppendLine($"LastPollProgressMs: {_lastProgressMs} ({FormatClock(_lastProgressMs)})");
+        var lastProgressMs = _snapshotState.ReadLastProgressMs();
+        sb.AppendLine($"LastPollProgressMs: {lastProgressMs} ({FormatClock(lastProgressMs)})");
         sb.AppendLine($"SampleAgeMs: {sampleAgeMs}");
         sb.AppendLine($"InterpolatedProgressMs (= poll + clamp(age) - SyncOffset): {interpolated} ({FormatClock(interpolated)})");
         sb.AppendLine($"DisplayedPrevious: {_previousLine}");
@@ -858,12 +860,8 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             var playback = await _activePlaybackSource.GetSnapshotAsync().ConfigureAwait(false);
             if (playback is null)
             {
-                bool wasPlaying;
-                lock (_stateLock)
-                {
-                    wasPlaying = _isPlaying;
-                    _isPlaying = false;
-                }
+                var wasPlaying = _snapshotState.ReadIsPlaying();
+                _snapshotState.UpdateStopped();
                 if (wasPlaying)
                 {
                     IsPlayingChanged?.Invoke(false);
@@ -877,16 +875,9 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
             TrackTitle = playback.Track.Name;
             ArtistName = playback.Track.Artist;
-            bool wasPlaying2;
-            bool nowPlaying;
-            lock (_stateLock)
-            {
-                wasPlaying2 = _isPlaying;
-                nowPlaying = playback.IsPlaying;
-                _isPlaying = nowPlaying;
-                _lastProgressMs = playback.ProgressMs;
-                _lastSampleAt = DateTimeOffset.UtcNow;
-            }
+            var nowPlaying = playback.IsPlaying;
+            var wasPlaying2 = _snapshotState.ReadIsPlaying();
+            _snapshotState.UpdateSample(nowPlaying, playback.ProgressMs, DateTimeOffset.UtcNow);
             if (wasPlaying2 != nowPlaying)
             {
                 IsPlayingChanged?.Invoke(nowPlaying);
@@ -970,29 +961,10 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private long GetInterpolatedProgressMs()
     {
-        // 快照字段由轮询线程写、本方法（UI 线程）读，跨线程读取必须加锁。
-        long lastProgressMs;
-        bool isPlaying;
-        DateTimeOffset lastSampleAt;
-        lock (_stateLock)
-        {
-            lastProgressMs = _lastProgressMs;
-            isPlaying = _isPlaying;
-            lastSampleAt = _lastSampleAt;
-        }
-
-        if (!isPlaying)
-        {
-            return Math.Max(0, lastProgressMs - _syncOffsetMs);
-        }
-
-        var elapsed = (long)(DateTimeOffset.UtcNow - lastSampleAt).TotalMilliseconds;
-        // clamp 上限设为 4 个 Poll 周期：HTTP 抖动常使 PollAsync 1~3s 才回来一次，
-        // 旧值 PollIntervalMs (800ms) 会让进度被"压"住从而歌词落后真实播放 1+ 秒。
-        // 超过该阈值时放弃插值、用上次 Poll 的进度，宁可歌词"停一下"也不要持续滞后。
-        const int InterpolationClampMs = PollIntervalMs * 4;
-        var clamped = Math.Min(elapsed, InterpolationClampMs);
-        return lastProgressMs + clamped - _syncOffsetMs;
+        // 快照字段由轮询线程写、本方法（UI 线程）读，跨线程读取由 PlaybackSnapshotState 内部封锁封闭。
+        // 插值语义与原实现一致：非播放 clamp 到 0，播放时按采样时长插值并钳制上限。
+        var elapsed = _snapshotState.GetLastSampleAgeMs(DateTimeOffset.UtcNow);
+        return _snapshotState.GetInterpolatedProgressMs(elapsed, _syncOffsetMs, PollIntervalMs * 4);
     }
 
     /// <summary>

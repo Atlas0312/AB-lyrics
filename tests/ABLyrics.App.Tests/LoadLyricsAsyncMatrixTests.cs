@@ -146,15 +146,11 @@ public class LoadLyricsAsyncMatrixTests
 
     private static void SetPlayingProgress(PlaybackCoordinator coordinator, long progressMs)
     {
-        typeof(PlaybackCoordinator)
-            .GetField("_isPlaying", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, true);
-        typeof(PlaybackCoordinator)
-            .GetField("_lastProgressMs", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, progressMs);
-        typeof(PlaybackCoordinator)
-            .GetField("_lastSampleAt", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, DateTimeOffset.UtcNow);
+        // 快照字段已封装进 PlaybackSnapshotState，测试通过反射取该对象并调用其 UpdateSample。
+        var snapshot = (PlaybackSnapshotState)typeof(PlaybackCoordinator)
+            .GetField("_snapshotState", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(coordinator)!;
+        snapshot.UpdateSample(true, progressMs, DateTimeOffset.UtcNow);
     }
 
     private static LyricsCandidate SyncedCandidate(
