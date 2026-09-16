@@ -24,20 +24,36 @@ public sealed class PlaybackStateStore
 
     public PlaybackSettings Load()
     {
+        PlaybackSettings? loaded = null;
         try
         {
-            if (!File.Exists(_path)) return new PlaybackSettings();
-            var json = File.ReadAllText(_path);
-            return JsonSerializer.Deserialize<PlaybackSettings>(json, JsonOptions) ?? new PlaybackSettings();
+            if (File.Exists(_path))
+            {
+                loaded = JsonSerializer.Deserialize<PlaybackSettings>(
+                    File.ReadAllText(_path), JsonOptions);
+            }
         }
         catch
         {
-            return new PlaybackSettings();
+            loaded = null;
         }
+
+        var result = loaded ?? new PlaybackSettings();
+
+        // 迁移：旧 "Spotify" 或任何非 SystemMedia 值 → SystemMedia
+        if (!string.Equals(result.ActiveSource, "SystemMedia", StringComparison.Ordinal))
+        {
+            result.ActiveSource = "SystemMedia";
+        }
+
+        return result;
     }
 
     public void Save(PlaybackSettings settings)
     {
+        // 防回滚：ActiveSource 永远是 SystemMedia
+        settings.ActiveSource = "SystemMedia";
+
         var dir = Path.GetDirectoryName(_path)!;
         Directory.CreateDirectory(dir);
         File.WriteAllText(_path, JsonSerializer.Serialize(settings, JsonOptions));
