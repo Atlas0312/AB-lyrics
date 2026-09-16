@@ -1306,6 +1306,13 @@ git commit -m "feat(smtc): SystemMediaPlaybackSource + Fake reader 单测（含�
 
 ### Task 9: SystemMediaSessionReader（WinRT 实现）
 
+> ⚠️ **已知技术风险（Task 9 实施时记录）**：
+> 构造函数里同步等待 RequestAsync()（RequestManagerSync）。
+> 若在 UI 线程构造，理论上存在死锁风险。
+> 当前代码保留此写法（前两轮也是如此）。
+> **真机验证时重点观察启动是否卡顿**（Task 15/19）。
+
+
 **Files:**
 - Create: `src/ABLyrics.App/Services/Playback/SystemMediaSessionReader.cs`
 
