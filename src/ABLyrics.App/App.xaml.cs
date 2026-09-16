@@ -78,7 +78,24 @@ public partial class App : System.Windows.Application
         LyricsBehavior = new LyricsBehaviorService(new LyricsBehaviorSettings());
 
         _sourceRegistry = new PlaybackSourceRegistry();
-        _sourceRegistry.Register(new SpotifyPlaybackSource(authService, playbackService, Settings));
+
+        // Spotify 元数据增强器：仅当开关开启时装配（增强失败会静默回退 SMTC 元数据）
+        ISpotifyTrackMetadataEnricher? enricher = null;
+        if (Settings.Playback.SpotifyEnhanced)
+        {
+            enricher = new SpotifyTrackMetadataEnricher(
+                playbackService,
+                authService,
+                () => Settings.Playback.SpotifyEnhanced,
+                new SpotifyEnrichmentCache());
+        }
+
+        // SMTC 为唯一播放来源；进度来自本地读取，不产生网络请求。
+        // 注意：SystemMediaSessionReader 构造时会同步等待 WinRT RequestAsync()，
+        // 必须在 UI/STA 线程构造（OnStartup 满足）。
+        _sourceRegistry.Register(new SystemMediaPlaybackSource(
+            new SystemMediaSessionReader(),
+            enricher));
 
         _searchService = new Services.Lyrics.LyricsSearchService(Settings);
         _overrideStore = new Configuration.LyricsOverrideStore();

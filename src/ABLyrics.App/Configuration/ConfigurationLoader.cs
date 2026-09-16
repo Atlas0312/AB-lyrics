@@ -36,6 +36,7 @@ public static class ConfigurationLoader
             {
                 settings.Playback.ActiveSource = playback.ActiveSource;
             }
+            settings.Playback.SpotifyEnhanced = playback.SpotifyEnhanced;
         }
         catch
         {

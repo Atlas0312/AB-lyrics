@@ -13,6 +13,9 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     internal const int PollIntervalMs = 1000;
     internal static int PollIntervalMsForTest => PollIntervalMs;
 
+    /// <summary>连续多少次 null 才认定"真的断开了"（单次 null 可能是播放器瞬断）。</summary>
+    internal const int NullThresholdForDisconnect = 2;
+
     private readonly PlaybackSourceRegistry _registry;
     private readonly ILyricsService _lyricsService;
     private readonly LyricsBehaviorService _lyricsBehavior;
@@ -735,26 +738,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             }
 
             var playback = await _activePlaybackSource.GetSnapshotAsync().ConfigureAwait(false);
-
-            // 先应用（null 时内部会清空状态栏）
             await ApplySnapshotAsync(playback, CancellationToken.None).ConfigureAwait(false);
-
-            // 再做失联检测并报错（必须在 ApplySnapshotAsync 之后，
-            // 否则 SetError 会被其内部的 Clear() 覆盖）
-            if (playback is null)
-            {
-                _consecutiveNullSnapshots++;
-                if (_consecutiveNullSnapshots >= 2 && _hadNonNullSnapshot)
-                {
-                    _statusReporter.SetError("播放来源已断开");
-                    SourceStateChanged?.Invoke();
-                }
-            }
-            else
-            {
-                _consecutiveNullSnapshots = 0;
-                _hadNonNullSnapshot = true;
-            }
 
             // 帧渲染统一交给 UI 插值计时器（TickInterpolation，16ms），
             // 轮询线程只更新快照字段，UI 在下一个 tick 内拿到新进度。
@@ -790,25 +774,46 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// 唯一的状态应用入口。事件路径与轮询路径都走这里，保证串行化。
+    /// 失联判定（连续 null 计数）与 UI 清空、断开提示全部收敛在此处，
+    /// 因此不存在"先 Apply 还是先 SetError"的顺序陷阱；单次 null 不清空 UI，
+    /// 避免播放器瞬断导致界面闪一下白。
     /// </summary>
     private async Task ApplySnapshotAsync(PlaybackState? state, CancellationToken ct)
     {
         if (state is null)
         {
-            var wasPlaying = _snapshotState.ReadIsPlaying();
-            _snapshotState.UpdateStopped();
-            if (wasPlaying)
+            // 单次 null 可能是播放器瞬断：累计到阈值才认定真的断开，避免 UI 闪屏。
+            _consecutiveNullSnapshots++;
+
+            if (_consecutiveNullSnapshots >= NullThresholdForDisconnect)
             {
-                IsPlayingChanged?.Invoke(false);
+                var wasPlaying = _snapshotState.ReadIsPlaying();
+                _snapshotState.UpdateStopped();
+                if (wasPlaying)
+                {
+                    IsPlayingChanged?.Invoke(false);
+                }
+                ClearLyrics();
+                TrackTitle = string.Empty;
+                ArtistName = string.Empty;
+
+                // 仅在"此前有过有效快照"时才提示断开，避免启动初期无播放器时误报。
+                if (_hadNonNullSnapshot)
+                {
+                    _statusReporter.SetError("播放来源已断开");
+                    SourceStateChanged?.Invoke();
+                }
+                else
+                {
+                    _statusReporter.Clear();
+                }
             }
-            ClearLyrics();
-            TrackTitle = string.Empty;
-            ArtistName = string.Empty;
-            // 注意：此处会清空状态栏。调用方（PollAsync）的失联报错必须在本次调用之后，
-            // 否则 SetError 会被这里的 Clear() 覆盖，用户看不到提示。
-            _statusReporter.Clear();
+            // 未达阈值：保持 UI 原状，什么都不做。
             return;
         }
+
+        _consecutiveNullSnapshots = 0;
+        _hadNonNullSnapshot = true;
 
         TrackTitle = state.Track.Name;
         ArtistName = state.Track.Artist;
@@ -841,6 +846,19 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         {
             await LoadTrackAsync(state.Track).ConfigureAwait(false);
         }
+
+#if DEBUG
+        ProgressAuditLogger.Write(ProgressAuditLogger.FormatLine(
+            now: DateTimeOffset.UtcNow,
+            anchorPositionMs: state.ProgressMs,
+            lastUpdatedAt: lastUpdated,
+            computedMs: GetInterpolatedProgressMs(),
+            rawPositionMs: state.ProgressMs,
+            rawLastUpdatedAt: lastUpdated,
+            isPlaying: nowPlaying,
+            trackId: state.Track.Id,
+            line: CurrentLine));
+#endif
     }
 
     private async Task LoadTrackAsync(TrackInfo track)

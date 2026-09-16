@@ -87,14 +87,65 @@ public class PlaybackCoordinatorSnapshotChangedTests
     }
 
     [Fact]
-    public void SnapshotChanged_Null_ClearsTitle()
+    public void SnapshotChanged_SingleNull_DoesNotClearTitle()
+    {
+        // 首次 null：不清空 UI（避免瞬断闪屏）
+        var (coord, src, _) = Build();
+        src.RaiseSnapshot(State("t1"));
+        SpinWait.SpinUntil(() => coord.TrackTitle == "N", TimeSpan.FromSeconds(2));
+
+        src.RaiseSnapshot(null);
+        Thread.Sleep(300);
+
+        Assert.Equal("N", coord.TrackTitle);
+    }
+
+    [Fact]
+    public void SnapshotChanged_TwoConsecutiveNulls_ClearsTitle()
+    {
+        // 连续两次 null：清空 UI 并报断开
+        var (coord, src, _) = Build();
+        src.RaiseSnapshot(State("t1"));
+        SpinWait.SpinUntil(() => coord.TrackTitle == "N", TimeSpan.FromSeconds(2));
+
+        src.RaiseSnapshot(null);
+        Thread.Sleep(150);
+        src.RaiseSnapshot(null);
+
+        SpinWait.SpinUntil(() => string.IsNullOrEmpty(coord.TrackTitle), TimeSpan.FromSeconds(2));
+        Assert.Empty(coord.TrackTitle);
+    }
+
+    [Fact]
+    public void SnapshotChanged_NullThenNonNull_DoesNotClear()
+    {
+        // null 后又恢复正常：不应清空（瞬断恢复）
+        var (coord, src, _) = Build();
+        src.RaiseSnapshot(State("t1"));
+        SpinWait.SpinUntil(() => coord.TrackTitle == "N", TimeSpan.FromSeconds(2));
+
+        src.RaiseSnapshot(null);
+        src.RaiseSnapshot(State("t1"));
+
+        Thread.Sleep(300);
+        Assert.Equal("N", coord.TrackTitle);
+    }
+
+    [Fact]
+    public void TwoConsecutiveNulls_ReportsDisconnected()
     {
         var (coord, src, _) = Build();
         src.RaiseSnapshot(State("t1"));
         SpinWait.SpinUntil(() => coord.TrackTitle == "N", TimeSpan.FromSeconds(2));
+
         src.RaiseSnapshot(null);
-        SpinWait.SpinUntil(() => string.IsNullOrEmpty(coord.TrackTitle), TimeSpan.FromSeconds(2));
-        Assert.Empty(coord.TrackTitle);
+        Thread.Sleep(150);
+        src.RaiseSnapshot(null);
+
+        SpinWait.SpinUntil(
+            () => coord.StatusText.Contains("断开"),
+            TimeSpan.FromSeconds(2));
+        Assert.Contains("断开", coord.StatusText);
     }
 
     [Fact]

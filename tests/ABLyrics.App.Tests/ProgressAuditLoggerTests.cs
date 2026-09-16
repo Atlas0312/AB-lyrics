@@ -1,3 +1,4 @@
+using System.IO;
 using ABLyrics.App.Services;
 using Xunit;
 
@@ -40,5 +41,16 @@ public class ProgressAuditLoggerTests
         // 审计日志失败绝不影响播放；这里只验证不抛异常
         var ex = Record.Exception(() => ProgressAuditLogger.Write("{\"probe\":true}"));
         Assert.Null(ex);
+    }
+
+    [Fact]
+    public void Write_AppendsToDefaultPath_UnderDebug()
+    {
+        // 验证 Debug 构建下写盘确实生效（真机验证依赖此链路）
+        ProgressAuditLogger.Write("{\"smoke\":1}");
+
+        var path = ProgressAuditLogger.DefaultPath;
+        Assert.True(File.Exists(path), $"expected audit log at {path}");
+        Assert.Contains("{\"smoke\":1}", File.ReadAllText(path));
     }
 }
