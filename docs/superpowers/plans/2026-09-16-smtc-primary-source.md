@@ -185,6 +185,10 @@ Expected: FAIL（找不到 `SmtcTrackKey`）。
 
 - [ ] **Step 3: 写实现**
 
+> ⚠️ **已修正**（Task 2 实施时 TDD 暴露）：原计划正则漏了**全角圆括号 `（）`**，
+> 但测试用例含 `"Song（feat. Z）"`，照抄会 FAIL。
+> 下方正则已补齐全角括号，**请勿使用旧版**。
+
 ```csharp
 using System.Text.RegularExpressions;
 
@@ -196,8 +200,9 @@ namespace ABLyrics.App.Models;
 /// </summary>
 internal static class SmtcTrackKey
 {
+    // 半角/全角圆括号、方括号、中文书名号内的 feat/with/featuring 段落
     private static readonly Regex ParenContentRegex = new(
-        @"[\(\[【][^\)\]】]*?(?:feat\.?|with|featuring)[^\)\]】]*?[\)\]】]",
+        @"[\(\[【（][^\)\]】）]*?(?:feat\.?|with|featuring)[^\)\]】）]*?[\)\]】）]",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
