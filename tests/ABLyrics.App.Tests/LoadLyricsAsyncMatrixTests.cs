@@ -150,7 +150,7 @@ public class LoadLyricsAsyncMatrixTests
         var snapshot = (PlaybackSnapshotState)typeof(PlaybackCoordinator)
             .GetField("_snapshotState", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(coordinator)!;
-        snapshot.UpdateSample(true, progressMs, DateTimeOffset.UtcNow);
+        snapshot.UpdateSample(true, progressMs, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
     }
 
     private static LyricsCandidate SyncedCandidate(

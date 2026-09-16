@@ -754,7 +754,8 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             ArtistName = playback.Track.Artist;
             var nowPlaying = playback.IsPlaying;
             var wasPlaying2 = _snapshotState.ReadIsPlaying();
-            _snapshotState.UpdateSample(nowPlaying, playback.ProgressMs, DateTimeOffset.UtcNow);
+            // TODO(Task14): 第 4 参应传 SMTC 的真实 LastUpdatedTime，此处临时用 UtcNow 仅为编译通过。
+            _snapshotState.UpdateSample(nowPlaying, playback.ProgressMs, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
             if (wasPlaying2 != nowPlaying)
             {
                 IsPlayingChanged?.Invoke(nowPlaying);
@@ -837,12 +838,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     }
 
     private long GetInterpolatedProgressMs()
-    {
-        // 快照字段由轮询线程写、本方法（UI 线程）读，跨线程读取由 PlaybackSnapshotState 内部封锁封闭。
-        // 插值语义与原实现一致：非播放 clamp 到 0，播放时按采样时长插值并钳制上限。
-        var elapsed = _snapshotState.GetLastSampleAgeMs(DateTimeOffset.UtcNow);
-        return _snapshotState.GetInterpolatedProgressMs(elapsed, _syncOffsetMs, PollIntervalMs * 4);
-    }
+        => _snapshotState.GetInterpolatedProgressMs(DateTimeOffset.UtcNow, _syncOffsetMs);
 
     /// <summary>
     /// 触发候选选择窗口请求事件，由 <see cref="App"/> 在 UI 线程响应并弹出窗口。

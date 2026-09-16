@@ -5,8 +5,8 @@ namespace ABLyrics.App.Tests;
 
 /// <summary>
 /// PlaybackSnapshotState 快照状态对象测试。
-/// 验证轮询线程写、UI 插值线程读的状态封装，以及插值公式与
-/// PlaybackCoordinator 原实现语义一致（含 SyncOffset 与 clamp 钳制）。
+/// 验证轮询线程写、UI 插值线程读的状态封装。
+/// 注：插值以 SMTC 的 LastUpdatedTime 为起算点，详见 InterpolationTests。
 /// </summary>
 public class PlaybackSnapshotStateTests
 {
@@ -16,10 +16,11 @@ public class PlaybackSnapshotStateTests
     public void ReadIsPlaying_ReturnsLastSampledValue()
     {
         var s = new PlaybackSnapshotState();
-        s.UpdateSample(true, 5000, T0);
+        s.UpdateSample(true, 5000, T0, T0);
         Assert.True(s.ReadIsPlaying());
 
-        s.UpdateSample(false, 5000, T0.AddSeconds(1));
+        var t1 = T0.AddSeconds(1);
+        s.UpdateSample(false, 5000, t1, t1);
         Assert.False(s.ReadIsPlaying());
     }
 
@@ -29,12 +30,11 @@ public class PlaybackSnapshotStateTests
         var s = new PlaybackSnapshotState();
         const long progress = 10_000;
         const long syncOffset = 150;
-        const long clamp = 3200;
 
-        s.UpdateSample(true, progress, T0);
+        s.UpdateSample(true, progress, T0, T0);
 
-        // 播放中：progress + clamp(age) - syncOffset
-        Assert.Equal(progress + 100 - syncOffset, s.GetInterpolatedProgressMs(100, syncOffset, clamp));
+        Assert.Equal(progress + 100 - syncOffset,
+            s.GetInterpolatedProgressMs(T0.AddMilliseconds(100), syncOffset));
     }
 
     [Fact]
@@ -43,41 +43,35 @@ public class PlaybackSnapshotStateTests
         var s = new PlaybackSnapshotState();
         const long progress = 20_000;
         const long syncOffset = 150;
-        const long clamp = 3200;
 
-        s.UpdateSample(false, progress, T0);
+        s.UpdateSample(false, progress, T0, T0);
 
-        // 非播放：Math.Max(0, progress - syncOffset)
-        Assert.Equal(progress - syncOffset, s.GetInterpolatedProgressMs(5000, syncOffset, clamp));
+        Assert.Equal(progress - syncOffset, s.GetInterpolatedProgressMs(T0.AddSeconds(5), syncOffset));
     }
 
     [Fact]
     public void NotPlaying_NearZero_ClampsToZero()
     {
         var s = new PlaybackSnapshotState();
-        const long syncOffset = 150;
-        s.UpdateSample(false, 100, T0);
-        Assert.Equal(0, s.GetInterpolatedProgressMs(0, syncOffset, 3200));
-    }
-
-    [Fact]
-    public void Playing_ExceedsClamp_CapsInterpolation()
-    {
-        var s = new PlaybackSnapshotState();
-        const long progress = 10_000;
-        const long syncOffset = 150;
-        const long clamp = 3200;
-
-        s.UpdateSample(true, progress, T0);
-        // elapsed 远超 clamp → clamped = clamp
-        Assert.Equal(progress + clamp - syncOffset, s.GetInterpolatedProgressMs(50_000, syncOffset, clamp));
+        s.UpdateSample(false, 100, T0, T0);
+        Assert.Equal(0, s.GetInterpolatedProgressMs(T0, 150));
     }
 
     [Fact]
     public void GetLastSampleAgeMs_ComputesSinceSample()
     {
         var s = new PlaybackSnapshotState();
-        s.UpdateSample(true, 0, T0);
+        s.UpdateSample(true, 0, T0, T0);
         Assert.Equal(2500, s.GetLastSampleAgeMs(T0.AddMilliseconds(2500)));
+    }
+
+    [Fact]
+    public void UpdateStopped_KeepsProgress_OnlyFlipsPlaying()
+    {
+        var s = new PlaybackSnapshotState();
+        s.UpdateSample(true, 7000, T0, T0);
+        s.UpdateStopped();
+        Assert.False(s.ReadIsPlaying());
+        Assert.Equal(7000, s.ReadLastProgressMs());
     }
 }

@@ -367,7 +367,7 @@ public class PlaybackCoordinatorOverrideTests
             "_snapshotState", BindingFlags.NonPublic | BindingFlags.Instance);
         var snapshot = (PlaybackSnapshotState)snapshotField!.GetValue(coordinator)!;
         // _syncOffsetMs=150（默认）会扣掉；设进度 1800 保证插值后仍 >= 1500（候选首句时间）
-        snapshot.UpdateSample(true, 1800L, DateTimeOffset.UtcNow);
+        snapshot.UpdateSample(true, 1800L, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
         // 关键断言 #1：订阅了 ProgressMsChanged 后调 ApplyCandidate，事件应立刻触发
         var received = new List<long>();
@@ -536,7 +536,7 @@ public class PlaybackCoordinatorOverrideTests
         var snapshot = (PlaybackSnapshotState)typeof(PlaybackCoordinator)
             .GetField("_snapshotState", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(coordinator)!;
-        snapshot.UpdateSample(true, 1800L, DateTimeOffset.UtcNow);
+        snapshot.UpdateSample(true, 1800L, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
         // 故意构造一个含繁体的 candidate —— 模拟"调用方忘做 t2s"或"覆盖项恢复路径"。
         var candidate = new LyricsCandidate

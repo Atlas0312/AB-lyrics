@@ -177,11 +177,14 @@ if (!IsPlaying)
 
 var elapsed = now - Anchor.LastUpdatedAt;
 
-// 保险：太久没收到新数据，停在原地，不继续累加
-if (elapsed > MaxTrustedStalenessMs)
-    return Anchor.PositionMs - syncOffsetMs;
+// 防时钟回拨：不应倒退
+if (elapsed < 0) elapsed = 0;
 
-return Anchor.PositionMs + elapsed - syncOffsetMs;
+// 保险：太久没收到新数据，则冻结在推算上限（锚点 + 8s）。
+// 不继续累加（假数据），也绝不回退（回退会造成进度条倒退）。
+var trusted = Math.Min(elapsed, MaxTrustedStalenessMs);
+
+return Anchor.PositionMs + trusted - syncOffsetMs;
 ```
 
 #### 与现状的三处差异

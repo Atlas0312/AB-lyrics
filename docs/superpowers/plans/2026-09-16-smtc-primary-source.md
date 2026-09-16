@@ -458,6 +458,16 @@ Expected: FAIL（`UpdateSample` / `GetInterpolatedProgressMs` 签名不匹配）
 
 - [ ] **Step 3: 改实现**
 
+> ⚠️ **已修正（Task 3 实施期间发现的诮论，最终裁决）**：
+> 原 spec 第 181-182 行以及测试 `Playing_StaleOver8s_Freezes`
+> 写作「超 8s 则返回锚点」（`return Anchor.PositionMs` / `Equal(1000)`）。
+> **该语义有 bug**：锚点 1000ms 时，elapsed 从 8000 跨到 8001
+> 会使进度从 9000 突然倒退到 1000（时间前进、进度后退）。
+> **正确语义：冻结在推算上限（锚点 + 8s）——不继续累加，也绝不回退。**
+> 下方实现与测试均已同步修正（见 Step 1 的
+> `Playing_StaleOver8s_FreezesAtCeiling` + `Stale_DoesNotRegressProgress`）。
+
+
 把 `PlaybackSnapshotState` 整体替换为：
 
 ```csharp
@@ -532,8 +542,13 @@ public sealed class PlaybackSnapshotState
             }
 
             var elapsed = (long)(now - _lastUpdatedAt).TotalMilliseconds;
+
+            // 系统时钟回拨导致 elapsed 为负时，不应倒退。
+            if (elapsed < 0) elapsed = 0;
+
+            // 陈旧保护：数据失联过久则冻结在推算上限（锚点 + 8s），
+            // 既不继续累加（假数据），也绝不回退（那会造成进度条倒退）。
             var trusted = Math.Min(elapsed, MaxTrustedStalenessMs);
-            if (trusted < 0) trusted = 0;
 
             return Math.Max(0, _lastProgressMs + trusted - syncOffsetMs);
         }
