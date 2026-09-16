@@ -67,7 +67,8 @@ public class SpotifyTrackMetadataEnricherTests
         var result = await e.TryEnrichAsync(SmtcTrack(), "Spotify.exe", default);
 
         Assert.NotNull(result);
-        Assert.Equal("spotify-real-id", result!.Id);
+        Assert.Equal("smtc-key", result!.Id);                 // Id 保持稳定（合成）
+        Assert.Equal("spotify-real-id", result.SpotifyId);     // 真实 ID 在独立字段
         Assert.Equal("USRC12345678", result.Isrc);
         Assert.Equal("Song", result.Name);
         Assert.Equal("Album", result.Album);

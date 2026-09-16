@@ -31,18 +31,22 @@ internal sealed class SystemMediaSessionReader : ISystemMediaSessionReader
         return tcs.Task.GetAwaiter().GetResult();
     }
 
-    public Task<SystemMediaSessionSnapshot> ReadCurrentSessionAsync(CancellationToken cancellationToken)
+    public async Task<SystemMediaSessionSnapshot> ReadCurrentSessionAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
             // 铁律：每次重新取当前会话，不缓存
             var session = _manager.GetCurrentSession();
-            if (session is null) return Task.FromResult(SystemMediaSessionSnapshot.Empty);
+            var sessionMissing = session is null;
+            if (sessionMissing) return SystemMediaSessionSnapshot.Empty;
 
-            var timeline = session.GetTimelineProperties();
-            var mediaResult = session.TryGetMediaPropertiesAsync();
-            var media = mediaResult.Status == AsyncStatus.Completed ? mediaResult.GetResults() : null;
+            var timeline = session!.GetTimelineProperties();
+            // 必须 await：TryGetMediaPropertiesAsync 是 WinRT 异步操作，
+            // 调用后立即检查 Status 几乎总是 Started（尤其轮询线程上），
+            // 会导致 media=null → TrackTitle 空 → HasTrack=false → 永远返回 null。
+            var media = await session.TryGetMediaPropertiesAsync().AsTask(cancellationToken)
+                .ConfigureAwait(false);
             var playback = session.GetPlaybackInfo();
 
             var snapshot = new SystemMediaSessionSnapshot(
@@ -56,10 +60,10 @@ internal sealed class SystemMediaSessionReader : ISystemMediaSessionReader
                 AlbumTitle: media?.AlbumTitle ?? string.Empty,
                 AppId: session.SourceAppUserModelId ?? string.Empty);
 
-            return Task.FromResult(snapshot);
+            return snapshot;
         }
         catch (OperationCanceledException) { throw; }
-        catch { return Task.FromResult(SystemMediaSessionSnapshot.Empty); }
+        catch { return SystemMediaSessionSnapshot.Empty; }
     }
 
     /// <summary>幂等：已监听则直接返回。</summary>

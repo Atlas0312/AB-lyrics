@@ -207,9 +207,45 @@ public class SystemMediaPlaybackSourceTests
 
         var state = await src.GetSnapshotAsync();
 
-        Assert.Equal("spotify-id", state!.Track.Id);
+        // Id 保持稳定（合成），真实 ID 落在 SpotifyId
+        Assert.Equal(SmtcTrackKey.Compose("Spotify.exe", "Song", "Artist"), state!.Track.Id);
+        Assert.Equal("spotify-id", state.Track.SpotifyId);
         Assert.Equal("ISRC1", state.Track.Isrc);
         Assert.Equal(1, enricher.Calls);
+    }
+
+    [Fact]
+    public async Task TrackId_IsStable_RegardlessOfEnricherResult()
+    {
+        // 根因回归：Track.Id 必须恒为 SMTC 合成 ID（稳定），
+        // 不因增强结果时有时无而变化（否则每首歌都会重复拉歌词）
+        var composed = SmtcTrackKey.Compose("Spotify.exe", "Song", "Artist");
+
+        // 无增强器
+        var r1 = new FakeSystemMediaSessionReader { Current = Snap() };
+        var s1 = await new SystemMediaPlaybackSource(r1).GetSnapshotAsync();
+        Assert.Equal(composed, s1!.Track.Id);
+
+        // 增强器返回 null（如换歌瞬间 API 未追上）
+        var r2 = new FakeSystemMediaSessionReader { Current = Snap() };
+        var s2 = await new SystemMediaPlaybackSource(r2, new FakeEnricher { Next = null })
+            .GetSnapshotAsync();
+        Assert.Equal(composed, s2!.Track.Id);
+
+        // 增强器返回结果（API 追上后）
+        var r3 = new FakeSystemMediaSessionReader { Current = Snap() };
+        var enr = new FakeEnricher
+        {
+            Next = new TrackInfo
+            {
+                Id = "spotify-real", Name = "Song", Artist = "Artist",
+                Album = "Album", DurationMs = 200000, Isrc = "ISRC1",
+            },
+        };
+        var s3 = await new SystemMediaPlaybackSource(r3, enr).GetSnapshotAsync();
+        Assert.Equal(composed, s3!.Track.Id);              // Id 仍稳定
+        Assert.Equal("spotify-real", s3.Track.SpotifyId);  // 真实 ID 在独立字段
+        Assert.Equal("ISRC1", s3.Track.Isrc);
     }
 
     [Fact]

@@ -8,6 +8,11 @@ namespace ABLyrics.App.Services.Playback;
 /// 四个条件全满足才调用：开关开 + 已登录 + AUMID 含 Spotify + 曲名一致。
 /// 失败静默返回 null，由调用方回退 SMTC 元数据。
 /// </summary>
+/// <remarks>
+/// 增强结果只补充元数据（ISRC 等）与 Spotify 真实 ID；
+/// <see cref="TrackInfo.Id"/> 始终沿用 SMTC 合成 ID，保证换歌检测稳定
+/// （增强结果时有时无不应被误判为换歌）。
+/// </remarks>
 internal sealed class SpotifyTrackMetadataEnricher : ISpotifyTrackMetadataEnricher
 {
     public const int CacheTtlMs = 5000;
@@ -68,8 +73,9 @@ internal sealed class SpotifyTrackMetadataEnricher : ISpotifyTrackMetadataEnrich
             {
                 result = new TrackInfo
                 {
-                    Id = spotify.Track.Id,          // 用 Spotify 真实 ID
-                    Name = smtcTrack.Name,          // 其余字段保留 SMTC
+                    Id = smtcTrack.Id,               // Id 保持稳定：沿用 SMTC 合成 ID
+                    SpotifyId = spotify.Track.Id,    // 真实 ID 放独立字段
+                    Name = smtcTrack.Name,           // 其余字段保留 SMTC
                     Artist = smtcTrack.Artist,
                     Album = smtcTrack.Album,
                     DurationMs = smtcTrack.DurationMs,

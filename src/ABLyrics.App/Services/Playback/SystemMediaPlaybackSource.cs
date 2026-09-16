@@ -19,7 +19,10 @@ namespace ABLyrics.App.Services.Playback;
 /// </item>
 /// <item>
 /// <b>元数据增强器为可选注入</b>：构造时可传入 <c>ISpotifyTrackMetadataEnricher</c>；
-/// 传入且成功时用增强结果替换 SMTC 元数据，返回 null 或抛异常时静默回退到 SMTC 元数据。
+/// 传入且成功时用增强结果合并元数据（ISRC / <see cref="TrackInfo.SpotifyId"/> 等），
+/// 但 <see cref="TrackInfo.Id"/> 始终保留 SMTC 合成 ID（换歌检测的稳定标识）——
+/// 增强结果时有时无不得引起 Id 变化。
+/// 返回 null 或抛异常时静默回退到 SMTC 元数据。
 /// 不传（null）时行为与引入增强器前完全一致。
 /// </item>
 /// </list>
@@ -116,7 +119,26 @@ internal sealed class SystemMediaPlaybackSource : IPlaybackSource
                 var enriched = await _enricher
                     .TryEnrichAsync(track, session.AppId, cancellationToken)
                     .ConfigureAwait(false);
-                if (enriched is not null) track = enriched;
+                if (enriched is not null)
+                {
+                    // 只合并元数据：Id 恒为 SMTC 合成 ID（换歌检测的稳定标识），
+                    // 增强结果只能是时有时无的补充，不能反过来改变 Id
+                    // （否则换歌瞬间 API 未追上就会造成 Id 横跳 → 误判换歌 → 重复拉歌词）。
+                    // 增强器若把真实 ID 放在 Id 上（旧约定/自定义实现），则搬迁到 SpotifyId。
+                    track = new TrackInfo
+                    {
+                        Id = track.Id,
+                        SpotifyId = enriched.SpotifyId
+                                    ?? (string.Equals(enriched.Id, track.Id, StringComparison.Ordinal)
+                                        ? null
+                                        : enriched.Id),
+                        Name = enriched.Name,
+                        Artist = enriched.Artist,
+                        Album = enriched.Album,
+                        DurationMs = enriched.DurationMs,
+                        Isrc = enriched.Isrc,
+                    };
+                }
             }
             catch
             {
