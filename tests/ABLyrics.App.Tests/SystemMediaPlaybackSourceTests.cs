@@ -1,3 +1,4 @@
+using System.Net.Http;
 using ABLyrics.App.Models;
 using ABLyrics.App.Services.Playback;
 using Xunit;
@@ -174,5 +175,72 @@ public class SystemMediaPlaybackSourceTests
         var state = await new SystemMediaPlaybackSource(reader).GetSnapshotAsync();
         Assert.NotNull(state);
         Assert.Null(state!.Track.Isrc);   // SMTC 无 ISRC
+    }
+
+    private sealed class FakeEnricher : ISpotifyTrackMetadataEnricher
+    {
+        public TrackInfo? Next { get; set; }
+        public Exception? Throw { get; set; }
+        public int Calls { get; private set; }
+
+        public Task<TrackInfo?> TryEnrichAsync(TrackInfo smtcTrack, string sourceAppId, CancellationToken ct)
+        {
+            Calls++;
+            if (Throw is not null) throw Throw;
+            return Task.FromResult(Next);
+        }
+    }
+
+    [Fact]
+    public async Task EnricherSuccess_UsesEnrichedTrackId()
+    {
+        var reader = new FakeSystemMediaSessionReader { Current = Snap() };
+        var enricher = new FakeEnricher
+        {
+            Next = new TrackInfo
+            {
+                Id = "spotify-id", Name = "Song", Artist = "Artist",
+                Album = "Album", DurationMs = 200000, Isrc = "ISRC1",
+            },
+        };
+        var src = new SystemMediaPlaybackSource(reader, enricher);
+
+        var state = await src.GetSnapshotAsync();
+
+        Assert.Equal("spotify-id", state!.Track.Id);
+        Assert.Equal("ISRC1", state.Track.Isrc);
+        Assert.Equal(1, enricher.Calls);
+    }
+
+    [Fact]
+    public async Task EnricherThrows_FallsBackToSmtc()
+    {
+        var reader = new FakeSystemMediaSessionReader { Current = Snap() };
+        var enricher = new FakeEnricher { Throw = new HttpRequestException("boom") };
+        var src = new SystemMediaPlaybackSource(reader, enricher);
+
+        var state = await src.GetSnapshotAsync();
+
+        Assert.NotNull(state);
+        Assert.Equal(SmtcTrackKey.Compose("Spotify.exe", "Song", "Artist"), state!.Track.Id);
+    }
+
+    [Fact]
+    public async Task EnricherReturnsNull_FallsBackToSmtc()
+    {
+        var reader = new FakeSystemMediaSessionReader { Current = Snap() };
+        var src = new SystemMediaPlaybackSource(reader, new FakeEnricher { Next = null });
+
+        var state = await src.GetSnapshotAsync();
+
+        Assert.Equal(SmtcTrackKey.Compose("Spotify.exe", "Song", "Artist"), state!.Track.Id);
+    }
+
+    [Fact]
+    public async Task NoEnricher_PureSmtc()
+    {
+        var reader = new FakeSystemMediaSessionReader { Current = Snap() };
+        var state = await new SystemMediaPlaybackSource(reader).GetSnapshotAsync();
+        Assert.Equal(SmtcTrackKey.Compose("Spotify.exe", "Song", "Artist"), state!.Track.Id);
     }
 }

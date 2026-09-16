@@ -18,19 +18,24 @@ namespace ABLyrics.App.Services.Playback;
 /// <b>不做并发串行化</b>：事件仅投递结果，顺序与并发保护由 coordinator 侧统一入口负责。
 /// </item>
 /// <item>
-/// <b>不含元数据增强器</b>：<c>ISpotifyTrackMetadataEnricher</c> 在 Task 10 才引入，
-/// 构造参数与增强逻辑在 Task 13/14 接入；纯 SMTC 路径不依赖它。
+/// <b>元数据增强器为可选注入</b>：构造时可传入 <c>ISpotifyTrackMetadataEnricher</c>；
+/// 传入且成功时用增强结果替换 SMTC 元数据，返回 null 或抛异常时静默回退到 SMTC 元数据。
+/// 不传（null）时行为与引入增强器前完全一致。
 /// </item>
 /// </list>
 /// </remarks>
 internal sealed class SystemMediaPlaybackSource : IPlaybackSource
 {
     private readonly ISystemMediaSessionReader _reader;
+    private readonly ISpotifyTrackMetadataEnricher? _enricher;
     private bool _watching;
 
-    public SystemMediaPlaybackSource(ISystemMediaSessionReader reader)
+    public SystemMediaPlaybackSource(
+        ISystemMediaSessionReader reader,
+        ISpotifyTrackMetadataEnricher? enricher = null)
     {
         _reader = reader;
+        _enricher = enricher;
     }
 
     public string Id => "SystemMedia";
@@ -72,7 +77,7 @@ internal sealed class SystemMediaPlaybackSource : IPlaybackSource
     public async Task<PlaybackState?> GetSnapshotAsync(CancellationToken cancellationToken = default)
     {
         var session = await _reader.ReadCurrentSessionAsync(cancellationToken).ConfigureAwait(false);
-        return ToPlaybackState(session);
+        return await ToPlaybackStateAsync(session, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>订阅收敛到此处，保证幂等。</summary>
@@ -90,7 +95,8 @@ internal sealed class SystemMediaPlaybackSource : IPlaybackSource
         IsConnected = true;
     }
 
-    private static PlaybackState? ToPlaybackState(SystemMediaSessionSnapshot session)
+    private async Task<PlaybackState?> ToPlaybackStateAsync(
+        SystemMediaSessionSnapshot session, CancellationToken cancellationToken)
     {
         if (!session.HasTrack) return null;
 
@@ -102,6 +108,21 @@ internal sealed class SystemMediaPlaybackSource : IPlaybackSource
             Album = session.AlbumTitle ?? string.Empty,
             DurationMs = session.DurationMs,
         };
+
+        if (_enricher is not null)
+        {
+            try
+            {
+                var enriched = await _enricher
+                    .TryEnrichAsync(track, session.AppId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (enriched is not null) track = enriched;
+            }
+            catch
+            {
+                // 增强失败 → 保留 SMTC 元数据（静默）
+            }
+        }
 
         return new PlaybackState
         {
@@ -115,6 +136,19 @@ internal sealed class SystemMediaPlaybackSource : IPlaybackSource
     private void OnReaderSessionChanged(object? sender, SystemMediaSessionSnapshot session)
     {
         // 事件只投递结果；顺序由 coordinator 侧统一串行化
-        SnapshotChanged?.Invoke(ToPlaybackState(session));
+        _ = RaiseAsync(session);
+    }
+
+    private async Task RaiseAsync(SystemMediaSessionSnapshot session)
+    {
+        try
+        {
+            var state = await ToPlaybackStateAsync(session, CancellationToken.None).ConfigureAwait(false);
+            SnapshotChanged?.Invoke(state);
+        }
+        catch
+        {
+            // 事件路径异常不外抛
+        }
     }
 }
