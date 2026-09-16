@@ -10,7 +10,8 @@ namespace ABLyrics.App.Services;
 
 public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 {
-    private const int PollIntervalMs = 800;
+    internal const int PollIntervalMs = 1000;
+    internal static int PollIntervalMsForTest => PollIntervalMs;
 
     private readonly PlaybackSourceRegistry _registry;
     private readonly ILyricsService _lyricsService;
@@ -48,11 +49,15 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     private int _trackDurationMs;
     private string _trackAlbum = string.Empty;
     private int _pollInFlight;
-    private DateTimeOffset _rateLimitedUntil = DateTimeOffset.MinValue;
 
     // 播放/进度状态快照：轮询线程写、UI 插值线程读，锁封装在 PlaybackSnapshotState 内。
     // 铁律：本对象的读/更新绝不触发 UI 事件，状态变化判等与 IsPlayingChanged 触发由调用方在锁外完成。
     private readonly PlaybackSnapshotState _snapshotState = new();
+
+    /// <summary>保护 _loadedTrackId 的 check-then-set，防止并发事件重复拉歌词。</summary>
+    private readonly object _trackLoadLock = new();
+    private int _consecutiveNullSnapshots;
+    private bool _hadNonNullSnapshot;
 
     private int _syncOffsetMs = 150;
 
@@ -274,8 +279,8 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private void OnActiveSourceAuthenticationFailed(string reason)
     {
-        // Spotify 这类走 OAuth 的 source，refresh_token 被撤销或长期未活动后会触发。
-        // 必须立即停止轮询，否则 PollAsync 会以每 800 ms 一次的频率继续打 401。
+        // 走 OAuth 的来源（如 Spotify 增强路径）token 失效时触发。
+        // 必须立即停止轮询，避免无效状态持续刷屏。
         Stop();
         _statusReporter.SetError(reason);
         SourceStateChanged?.Invoke();
@@ -712,7 +717,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
     private async Task PollAsync()
     {
-        // 禁止重叠轮询：429 退避期间若继续开新请求会把 Spotify 限流打成死循环。
+        // 禁止重叠轮询：本地 SMTC 读取虽无网络开销，仍避免同一快照被并发应用。
         if (Interlocked.CompareExchange(ref _pollInFlight, 1, 0) != 0)
         {
             return;
@@ -720,11 +725,6 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
         try
         {
-            if (DateTimeOffset.UtcNow < _rateLimitedUntil)
-            {
-                return;
-            }
-
             if (_activePlaybackSource is null || !_activePlaybackSource.IsConnected)
             {
                 Stop();
@@ -735,62 +735,111 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             }
 
             var playback = await _activePlaybackSource.GetSnapshotAsync().ConfigureAwait(false);
+
+            // 先应用（null 时内部会清空状态栏）
+            await ApplySnapshotAsync(playback, CancellationToken.None).ConfigureAwait(false);
+
+            // 再做失联检测并报错（必须在 ApplySnapshotAsync 之后，
+            // 否则 SetError 会被其内部的 Clear() 覆盖）
             if (playback is null)
             {
-                var wasPlaying = _snapshotState.ReadIsPlaying();
-                _snapshotState.UpdateStopped();
-                if (wasPlaying)
+                _consecutiveNullSnapshots++;
+                if (_consecutiveNullSnapshots >= 2 && _hadNonNullSnapshot)
                 {
-                    IsPlayingChanged?.Invoke(false);
+                    _statusReporter.SetError("播放来源已断开");
+                    SourceStateChanged?.Invoke();
                 }
-                ClearLyrics();
-                TrackTitle = string.Empty;
-                ArtistName = string.Empty;
-                _statusReporter.Clear();
-                return;
-            }
-
-            TrackTitle = playback.Track.Name;
-            ArtistName = playback.Track.Artist;
-            var nowPlaying = playback.IsPlaying;
-            var wasPlaying2 = _snapshotState.ReadIsPlaying();
-            // TODO(Task14): 第 4 参应传 SMTC 的真实 LastUpdatedTime，此处临时用 UtcNow 仅为编译通过。
-            _snapshotState.UpdateSample(nowPlaying, playback.ProgressMs, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-            if (wasPlaying2 != nowPlaying)
-            {
-                IsPlayingChanged?.Invoke(nowPlaying);
-            }
-
-            string loadedTrackId;
-            lock (_stateLock)
-            {
-                loadedTrackId = _loadedTrackId ?? string.Empty;
-            }
-
-            if (loadedTrackId != playback.Track.Id)
-            {
-                await LoadTrackAsync(playback.Track).ConfigureAwait(false);
-            }
-
-            // 帧渲染统一交给 UI 插值计时器（TickInterpolation，16ms），轮询线程不再直接 UpdateLyricFrame，
-            // 保证歌词帧只有一个写线程。这里只更新快照字段，UI 在下一个 16ms tick 内拿到新进度。
-        }
-        catch (Exception ex)
-        {
-            if (ex.Message.Contains("429", StringComparison.Ordinal))
-            {
-                // 限流后冷却 60s，避免继续打 currently-playing。
-                _rateLimitedUntil = DateTimeOffset.UtcNow.AddSeconds(60);
-                _statusReporter.SetError("Spotify 限流中，60 秒后重试");
             }
             else
             {
-                _statusReporter.SetError(ex.Message);
+                _consecutiveNullSnapshots = 0;
+                _hadNonNullSnapshot = true;
             }
+
+            // 帧渲染统一交给 UI 插值计时器（TickInterpolation，16ms），
+            // 轮询线程只更新快照字段，UI 在下一个 tick 内拿到新进度。
+        }
+        catch (Exception ex)
+        {
+            _statusReporter.SetError(ex.Message);
         }
         finally
         {
             Interlocked.Exchange(ref _pollInFlight, 0);
+        }
+    }
+
+    /// <summary>事件路径：只投递信号，统一交给 ApplySnapshotAsync 串行处理。</summary>
+    private void OnActiveSourceSnapshot(PlaybackState? state)
+    {
+        _ = ApplySnapshotSafelyAsync(state);
+    }
+
+    /// <summary>fire-and-forget 的异常兜底，避免未观察的 Task 异常。</summary>
+    private async Task ApplySnapshotSafelyAsync(PlaybackState? state)
+    {
+        try
+        {
+            await ApplySnapshotAsync(state, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _statusReporter.SetError(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 唯一的状态应用入口。事件路径与轮询路径都走这里，保证串行化。
+    /// </summary>
+    private async Task ApplySnapshotAsync(PlaybackState? state, CancellationToken ct)
+    {
+        if (state is null)
+        {
+            var wasPlaying = _snapshotState.ReadIsPlaying();
+            _snapshotState.UpdateStopped();
+            if (wasPlaying)
+            {
+                IsPlayingChanged?.Invoke(false);
+            }
+            ClearLyrics();
+            TrackTitle = string.Empty;
+            ArtistName = string.Empty;
+            // 注意：此处会清空状态栏。调用方（PollAsync）的失联报错必须在本次调用之后，
+            // 否则 SetError 会被这里的 Clear() 覆盖，用户看不到提示。
+            _statusReporter.Clear();
+            return;
+        }
+
+        TrackTitle = state.Track.Name;
+        ArtistName = state.Track.Artist;
+
+        var nowPlaying = state.IsPlaying;
+        var wasPlaying2 = _snapshotState.ReadIsPlaying();
+        // 关键：以 SMTC 的 LastUpdatedAt 为推算起算点。
+        // SMTC 未提供时（default）退化为本机当前时刻，避免插值基准落到 0001-01-01。
+        var lastUpdated = state.LastUpdatedAt == default
+            ? DateTimeOffset.UtcNow
+            : state.LastUpdatedAt;
+        _snapshotState.UpdateSample(nowPlaying, state.ProgressMs, DateTimeOffset.UtcNow, lastUpdated);
+        if (wasPlaying2 != nowPlaying)
+        {
+            IsPlayingChanged?.Invoke(nowPlaying);
+        }
+
+        // check-then-set 加锁：并发事件只有一个能触发加载
+        var shouldLoad = false;
+        lock (_trackLoadLock)
+        {
+            if (!string.Equals(_loadedTrackId, state.Track.Id, StringComparison.Ordinal))
+            {
+                _loadedTrackId = state.Track.Id;
+                shouldLoad = true;
+            }
+        }
+
+        if (shouldLoad)
+        {
+            await LoadTrackAsync(state.Track).ConfigureAwait(false);
         }
     }
 
@@ -1022,11 +1071,13 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     {
         if (source is null) return;
         source.AuthenticationFailed += OnActiveSourceAuthenticationFailed;
+        source.SnapshotChanged += OnActiveSourceSnapshot;
     }
 
     private void DetachActiveSourceEvents(IPlaybackSource? source)
     {
         if (source is null) return;
         source.AuthenticationFailed -= OnActiveSourceAuthenticationFailed;
+        source.SnapshotChanged -= OnActiveSourceSnapshot;
     }
 }

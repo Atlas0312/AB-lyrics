@@ -796,6 +796,7 @@ public class ProgressAuditLoggerTests
 #if DEBUG
 using System.IO;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace ABLyrics.App.Services;
@@ -808,6 +809,15 @@ namespace ABLyrics.App.Services;
 /// </summary>
 internal static class ProgressAuditLogger
 {
+    // ⚠️ 已修正（TDD 暴露）：必须用 UnsafeRelaxedJsonEscaping。
+    // 默认编码器会把中文转成 \uXXXX（不可读），且把 " 转成 \u0022
+    // 而非 \"，与计划给的断言 Assert.Contains("\\\"hi\\\"", line) 矛盾。
+    // 审计日志需真机人眼阅读，故选宽松编码。
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     private static readonly object Lock = new();
     private static string? _path;
 
@@ -842,7 +852,7 @@ internal static class ProgressAuditLogger
             isPlaying,
             trackId,
             line,
-        });
+        }, JsonOptions);
 }
 #endif
 ```
@@ -2351,6 +2361,11 @@ Expected: FAIL（`ApplySnapshotAsync` 未接入、`PollIntervalMsForTest` 不存
         }
     }
 ```
+
+> ⚠️ **已修正（Task 14 实施发现计划自相矛盾）**：计划原文的 PollAsync 写成
+> 「先做 null 计数 / SetError，再调 ApplySnapshotAsync」，但 ApplySnapshotAsync 的 null 分支内部
+> 会调 `_statusReporter.Clear()`，**会把 SetError 冲掉，用户看不到断开提示**。
+> 正确顺序：**先 ApplySnapshotAsync，后失联检测与 SetError**。实现已按此执行。
 
 **f) 删除** `_rateLimitedUntil` 字段与相关 429 逻辑（不再有网络请求）。
 **注意**：若 `LoadTrackAsync` 内部也用了 `_loadedTrackId` 赋值，需确认不重复设置。
