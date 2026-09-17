@@ -95,7 +95,7 @@ public partial class OverlayWindow : Window
 
     private void OpenSpotifyTrack()
     {
-        SpotifyLauncher.OpenTrack(_coordinator.GetCurrentTrackId());
+        SpotifyLauncher.OpenTrack(_coordinator.GetCurrentSpotifyId());
     }
 
     private void OnDragStart(object sender, MouseButtonEventArgs e)

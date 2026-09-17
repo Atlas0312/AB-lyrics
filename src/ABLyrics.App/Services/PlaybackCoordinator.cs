@@ -49,6 +49,9 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     private bool _shouldCenterTrackInfo = true;
 
     private string? _loadedTrackId;
+    /// <summary>增强器提供的 Spotify 真实曲目 ID（可能为空：未登录/非 Spotify/增强失败）。
+    /// 与 <see cref="_loadedTrackId"/>（SMTC 合成 ID，换歌检测用）职责分离。</summary>
+    private string? _spotifyTrackId;
     private int _trackDurationMs;
     private string _trackAlbum = string.Empty;
     private int _pollInFlight;
@@ -192,6 +195,12 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     public IReadOnlyList<string> AvailableSources => _lyricsService.AvailableSources;
     public string? GetCurrentTrackId() => _loadedTrackId;
 
+    /// <summary>
+    /// 当前曲目的 Spotify 真实 ID；增强未命中时为 null。
+    /// 供「打开 Spotify 曲目」与调试 dump 使用（合成 ID 拼不出有效 URI）。
+    /// </summary>
+    public string? GetCurrentSpotifyId() => _spotifyTrackId;
+
     /// <summary>当前正在使用的歌词候选（含原始 Synced/Plain 文本）。调试导出用。</summary>
     public LyricsCandidate? CurrentLyricsCandidate => _overrideCandidate;
 
@@ -214,6 +223,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
             TrackArtist = _artistName,
             TrackAlbum = _trackAlbum,
             LoadedTrackId = _loadedTrackId,
+            SpotifyId = _spotifyTrackId,
             TrackDurationMs = _trackDurationMs,
             InterpolatedProgressMs = GetInterpolatedProgressMs(),
             SampleAgeMs = _snapshotState.GetLastSampleAgeMs(DateTimeOffset.UtcNow),
@@ -817,6 +827,9 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
 
         TrackTitle = state.Track.Name;
         ArtistName = state.Track.Artist;
+        // 每帧刷新：增强可能晚到（首次 miss/超时 → null，后续命中缓存才有值），
+        // 只在换歌时赋值会永久丢失真实 ID。
+        _spotifyTrackId = state.Track.SpotifyId;
 
         var nowPlaying = state.IsPlaying;
         var wasPlaying2 = _snapshotState.ReadIsPlaying();
@@ -864,22 +877,28 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     private async Task LoadTrackAsync(TrackInfo track)
     {
         _loadedTrackId = track.Id;
+        _spotifyTrackId = track.SpotifyId;
         _trackDurationMs = track.DurationMs;
         _trackAlbum = track.Album;
-        TrackTitle = track.Name;
-        ArtistName = track.Artist;
-        lock (_stateLock)
-        {
-            _trackInfoLayout.ResetForNewTrack();
-        }
-        ShouldCenterTrackInfo = true;
-        ClearLyricLines();
-        // 立刻同步清空引擎，防止 await 网络/文件 IO 期间 PollAsync 用旧引擎数据
-        // 重新喂出上一首歌的 CurrentLine/PreviousLine（Bug 3）。
+        // 切歌时必须在同一临界区内「清引擎 + 重置布局」：
+        // UI 插值线程（DispatcherTimer, 16ms）也会拿 _stateLock 取帧，若两步分开做，
+        // 它会在中间插进来读到旧歌残留歌词 → IsLyricsActive=true 把刚置的居中顶掉
+        // → 50ms 级闪烁（肉眼可见）。同时清空引擎也能防止 await 网络/文件 IO 期间
+        // PollAsync 用旧引擎数据重新喂出上一首歌的 CurrentLine/PreviousLine（Bug 3）。
         lock (_stateLock)
         {
             _syncEngine.Clear();
+            _trackInfoLayout.ResetForNewTrack();
         }
+
+        // 以下显示字段与事件一律在锁外更新（铁律：临界区内绝不触发会阻塞 UI 的事件）。
+        TrackTitle = track.Name;
+        ArtistName = track.Artist;
+        ShouldCenterTrackInfo = true;
+        IsLyricsActive = false;
+        CurrentLine = string.Empty;
+        PreviousLine = string.Empty;
+        NextLine = string.Empty;
 
         var key = TrackKey.From(track);
         if (_overrides.TryGetValue(key, out var persisted))
@@ -1019,6 +1038,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
         ArtistName = string.Empty;
         LyricsSource = string.Empty;
         _loadedTrackId = null;
+        _spotifyTrackId = null;
         ClearLyrics();
     }
 
@@ -1064,6 +1084,7 @@ public sealed class PlaybackCoordinator : INotifyPropertyChanged, IDisposable
     internal void InjectLoadedTrack(TrackInfo track)
     {
         _loadedTrackId = track.Id;
+        _spotifyTrackId = track.SpotifyId;
         _trackDurationMs = track.DurationMs;
         _trackAlbum = track.Album;
         TrackTitle = track.Name;

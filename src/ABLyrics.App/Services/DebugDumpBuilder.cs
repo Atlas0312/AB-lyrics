@@ -15,6 +15,9 @@ public sealed record DebugDumpData
     public required string TrackArtist { get; init; }
     public required string TrackAlbum { get; init; }
     public required string? LoadedTrackId { get; init; }
+
+    /// <summary>Spotify 真实曲目 ID（增强器提供，可能为空）。PlaybackLink 用它拼。</summary>
+    public string? SpotifyId { get; init; }
     public required int TrackDurationMs { get; init; }
     public required long InterpolatedProgressMs { get; init; }
     public required long SampleAgeMs { get; init; }
@@ -56,9 +59,10 @@ public static class DebugDumpBuilder
         sb.AppendLine($"Album: {data.TrackAlbum}");
         sb.AppendLine($"TrackId: {data.LoadedTrackId ?? "(null)"}");
         sb.AppendLine($"DurationMs: {data.TrackDurationMs} ({FormatClock(data.TrackDurationMs)})");
-        if (!string.IsNullOrWhiteSpace(data.LoadedTrackId))
+        // 只有真实 Spotify ID 才能拼出可用链接；合成 ID（spotify.exe|歌名|艺人）拼出来是废的。
+        if (!string.IsNullOrWhiteSpace(data.SpotifyId))
         {
-            sb.AppendLine($"PlaybackLink: https://open.spotify.com/track/{data.LoadedTrackId}");
+            sb.AppendLine($"PlaybackLink: https://open.spotify.com/track/{data.SpotifyId}");
         }
 
         sb.AppendLine();

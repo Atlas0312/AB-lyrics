@@ -201,7 +201,7 @@ public partial class AppBarWindow : Window
 
     private void OpenSpotifyTrack()
     {
-        SpotifyLauncher.OpenTrack(_coordinator.GetCurrentTrackId());
+        SpotifyLauncher.OpenTrack(_coordinator.GetCurrentSpotifyId());
     }
 
     private void OnPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)

@@ -7,10 +7,14 @@ public static class SpotifyLauncher
 {
     public static void OpenTrack(string? trackId)
     {
-        if (string.IsNullOrWhiteSpace(trackId)) return;
+        // 无真实 Spotify ID（未登录/非 Spotify/增强未命中）时退回「只唤起 Spotify」：
+        // 没 ID 硬拼 spotify:track:<合成ID> 会得到无效 URI，Spotify 只亮主窗口。
+        var target = string.IsNullOrWhiteSpace(trackId)
+            ? "spotify:"
+            : "spotify:track:" + trackId;
         try
         {
-            Process.Start(new ProcessStartInfo("spotify:track:" + trackId) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
         }
         catch (Exception ex)
         {

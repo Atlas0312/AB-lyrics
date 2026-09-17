@@ -46,20 +46,18 @@ public partial class LyricsCandidatePickerWindow : Wpf.Ui.Controls.FluentWindow
 
     /// <summary>
     /// 由 <see cref="App.ShowCandidatePicker"/> 在每次开窗前调用：把当前在播的曲目
-    /// 同步到窗口，避免单例复用导致一直显示首次打开时的歌曲。
-    /// 锁定语义：窗口绑定过曲目后不再随切歌变化（用户想搜新歌就关掉重开）。
+    /// 同步到窗口。
+    /// 注意：**每次都用传入的 track 重新初始化**——窗口关闭只是 Hide（单例），
+    /// 若沿用“绑定过就不再更新”的旧语义，会导致「关窗 → 切歌 → 重开」后
+    /// 页面仍显示第一次打开时的歌曲。
     /// </summary>
     public void RebindForTrack(TrackInfo? track)
     {
-        // 锁定语义：窗口绑定过曲目后不再随切歌变化（用户想搜新歌就关掉重开）。
-        if (_currentTrack is not null)
+        // 先确保窗口可见（搜索需已加载的控件），再用新曲目重新初始化。
+        if (!IsVisible)
         {
-            if (!IsVisible)
-            {
-                Show();
-                Activate();
-            }
-            return;
+            Show();
+            Activate();
         }
 
         _currentTrack = track;
