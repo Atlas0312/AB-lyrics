@@ -275,57 +275,25 @@
             <ScrollViewer x:Name="PlaybackSourcePage" Visibility="Collapsed"
                           VerticalScrollBarVisibility="Auto" Padding="24">
                 <StackPanel>
-                    <TextBlock Text="播放进度来源" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,16" />
+                    <TextBlock Text="播放来源" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,16" />
                     <ui:Card Padding="20" Margin="0,0,0,16">
                         <StackPanel>
-                            <TextBlock Text="活动来源" FontWeight="SemiBold" Margin="0,0,0,8" />
-                            <TextBlock x:Name="ActiveSourceNameText" Text="(未选择)" Margin="0,0,0,4" />
-                            <TextBlock x:Name="ActiveSourceStatusText" Opacity="0.7" Margin="0,0,0,12" />
-                            <StackPanel Orientation="Horizontal">
-                                <ui:Button x:Name="ConnectSourceButton" Content="连接"
-                                           Width="84" Margin="0,0,8,0" Click="OnConnectSourceClick" />
-                                <ui:Button x:Name="DisconnectSourceButton" Content="断开"
-                                           Width="84" Click="OnDisconnectSourceClick" />
-                            </StackPanel>
-                        </StackPanel>
-                    </ui:Card>
-
-                    <ui:Card x:Name="SpotifyDetailCard" Padding="20" Margin="0,0,0,16" Visibility="Collapsed">
-                        <StackPanel>
-                            <TextBlock Text="Spotify" FontWeight="SemiBold" Margin="0,0,0,8" />
-                            <TextBlock x:Name="SpotifyStatusDetailText" Opacity="0.7" Margin="0,0,0,12" />
-                            <TextBlock x:Name="SpotifyUnavailableHint"
-                                       TextWrapping="Wrap" FontSize="12" Opacity="0.7"
-                                       Visibility="Collapsed"
-                                       Text="请在 appsettings.json 中配置 Spotify.ClientId，然后重启应用。" />
+                            <TextBlock Text="播放来源" FontWeight="SemiBold" Margin="0,0,0,8" />
+                            <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                                       Text="播放进度来自 Windows 系统媒体（SMTC），支持 Spotify、网易云等任意播放器；无需登录。" />
                         </StackPanel>
                     </ui:Card>
 
                     <ui:Card Padding="20">
                         <StackPanel>
-                            <TextBlock Text="可用来源" FontWeight="SemiBold" Margin="0,0,0,8" />
-                            <ItemsControl x:Name="AvailableSourcesList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Padding="8" Margin="0,0,0,8" CornerRadius="4"
-                                                Background="{DynamicResource ControlFillColorDefaultBrush}">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding StatusText}" Opacity="0.7" FontSize="12" />
-                                                </StackPanel>
-                                                <ui:Button Grid.Column="1" Content="使用此来源"
-                                                           Click="OnUseSourceClick"
-                                                           Tag="{Binding Id}" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <TextBlock Text="Spotify 增强曲目元数据" FontWeight="SemiBold" Margin="0,0,0,8" />
+                            <TextBlock Opacity="0.7" Margin="0,0,0,12" TextWrapping="Wrap"
+                                       Text="开启后，用 Spotify 客户端播放时会额外补充精确曲目 ID 与 ISRC。其余播放器不受影响。" />
+                            <ui:ToggleSwitch x:Name="SpotifyEnhancedSwitch"
+                                             Content="启用增强"
+                                             Checked="OnSpotifyEnhancedChanged"
+                                             Unchecked="OnSpotifyEnhancedChanged" />
+                            <TextBlock x:Name="SpotifyEnhancedStatus" Opacity="0.7" Margin="0,8,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </ui:Card>
                 </StackPanel>

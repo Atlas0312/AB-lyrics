@@ -15,7 +15,6 @@ public partial class StyleSettingsWindow : FluentWindow
     private readonly DisplaySettingsService _displaySettings;
     private readonly LyricsBehaviorService _lyricsBehavior;
     private PlaybackCoordinator _coordinator;
-    private PlaybackSourceRegistry? _sourceRegistry;
     private readonly IReadOnlyList<string> _fontChoices;
     private bool _isLoading;
 
@@ -36,7 +35,6 @@ public partial class StyleSettingsWindow : FluentWindow
             WireEvents();
             LoadFrom(_displaySettings.Current);
             LoadLyricsBehaviorFrom(_lyricsBehavior.Current);
-            _sourceRegistry = App.GetPlaybackSourceRegistry();
             SetCoordinatorReference(_coordinator);
             _coordinator.SourceStateChanged += () => Dispatcher.BeginInvoke(RefreshPlaybackSourcePanel);
             RefreshPlaybackSourcePanel();
@@ -82,11 +80,6 @@ public partial class StyleSettingsWindow : FluentWindow
         }
     }
 
-    private void AttachPlaybackSourceRegistry(PlaybackSourceRegistry registry)
-    {
-        _sourceRegistry = registry;
-    }
-
     private void SetCoordinatorReference(PlaybackCoordinator coordinator)
     {
         _coordinator = coordinator;
@@ -94,92 +87,47 @@ public partial class StyleSettingsWindow : FluentWindow
 
     private void RefreshPlaybackSourcePanel()
     {
-        if (_sourceRegistry is null || _coordinator is null) return;
-
-        var registry = _sourceRegistry;
-        var coordinator = _coordinator;
-
-        var active = coordinator.ActivePlaybackSource;
-        ActiveSourceNameText.Text = active?.DisplayName ?? "(未选择)";
-        ActiveSourceStatusText.Text = active is null
-            ? "尚未选择播放来源"
-            : active.IsConnected ? "已连接" : (active.IsAvailable ? "未连接" : "不可用：缺少配置");
-
-        ConnectSourceButton.IsEnabled = active is { IsAvailable: true, IsConnected: false };
-        DisconnectSourceButton.IsEnabled = active is { IsConnected: true };
-
-        SpotifyDetailCard.Visibility = active is SpotifyPlaybackSource ? Visibility.Visible : Visibility.Collapsed;
-        if (active is SpotifyPlaybackSource spotify)
-        {
-            SpotifyStatusDetailText.Text = spotify.IsConnected
-                ? "Spotify 已连接，可开始播放。"
-                : (spotify.IsAvailable ? "Spotify 未登录。" : "Spotify 不可用：未配置 ClientId。");
-            SpotifyUnavailableHint.Visibility = spotify.IsAvailable ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        var items = registry.All.Select(s => new
-        {
-            s.Id,
-            s.DisplayName,
-            StatusText = !s.IsAvailable ? "不可用：缺少配置"
-                : s.IsConnected ? "已连接"
-                : (s.Id == coordinator.ActivePlaybackSource?.Id ? "当前未连接" : "未连接"),
-        }).ToList();
-        AvailableSourcesList.ItemsSource = items;
-    }
-
-    private async void OnConnectSourceClick(object sender, RoutedEventArgs e)
-    {
-        if (_coordinator?.ActivePlaybackSource is null) return;
+        if (SpotifyEnhancedSwitch is null) return;
+        var wasLoading = _isLoading;
+        _isLoading = true;
         try
         {
-            // 必须走 Coordinator 的「连接 + 启动轮询」唯一入口。
-            // 旧写法直接调 source.ConnectAsync() 只做鉴权，轮询永不启动 → 完全读不到播放状态。
-            await _coordinator.ConnectActiveSourceAsync();
-        }
-        catch (Exception ex)
-        {
-            DevExceptionReporter.Show(ex, "连接播放来源失败");
+            SpotifyEnhancedSwitch.IsChecked = App.Settings.Playback.SpotifyEnhanced;
         }
         finally
         {
-            RefreshPlaybackSourcePanel();
+            _isLoading = wasLoading;
         }
+
+        UpdateSpotifyEnhancedStatus();
     }
 
-    private void OnDisconnectSourceClick(object sender, RoutedEventArgs e)
+    private void OnSpotifyEnhancedChanged(object sender, RoutedEventArgs e)
     {
-        if (_coordinator?.ActivePlaybackSource is null) return;
+        if (_isLoading) return;
+
+        var playback = App.Settings.Playback;
+        playback.SpotifyEnhanced = SpotifyEnhancedSwitch.IsChecked == true;
         try
         {
-            _coordinator.ActivePlaybackSource.Disconnect();
+            new PlaybackStateStore().Save(playback);
         }
         catch (Exception ex)
         {
-            DevExceptionReporter.Show(ex, "断开播放来源失败");
+            DevExceptionReporter.Show(ex, "保存增强开关失败");
         }
-        finally
-        {
-            RefreshPlaybackSourcePanel();
-        }
+
+        UpdateSpotifyEnhancedStatus();
     }
 
-    private async void OnUseSourceClick(object sender, RoutedEventArgs e)
+    private void UpdateSpotifyEnhancedStatus()
     {
-        if (sender is not Wpf.Ui.Controls.Button { Tag: string id }) return;
-        if (_coordinator is null) return;
-        try
-        {
-            await _coordinator.SetActiveSourceAsync(id);
-        }
-        catch (Exception ex)
-        {
-            DevExceptionReporter.Show(ex, "切换播放来源失败");
-        }
-        finally
-        {
-            RefreshPlaybackSourcePanel();
-        }
+        if (SpotifyEnhancedStatus is null) return;
+
+        var enabled = SpotifyEnhancedSwitch.IsChecked == true;
+        SpotifyEnhancedStatus.Text = enabled
+            ? "已开启：Spotify 播放时将补充曲目 ID 与 ISRC"
+            : "已关闭：仅使用系统媒体信息";
     }
 
     private void OnFontComboPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

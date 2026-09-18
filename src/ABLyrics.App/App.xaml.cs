@@ -79,16 +79,13 @@ public partial class App : System.Windows.Application
 
         _sourceRegistry = new PlaybackSourceRegistry();
 
-        // Spotify 元数据增强器：仅当开关开启时装配（增强失败会静默回退 SMTC 元数据）
-        ISpotifyTrackMetadataEnricher? enricher = null;
-        if (Settings.Playback.SpotifyEnhanced)
-        {
-            enricher = new SpotifyTrackMetadataEnricher(
-                playbackService,
-                authService,
-                () => Settings.Playback.SpotifyEnhanced,
-                new SpotifyEnrichmentCache());
-        }
+        // Spotify 元数据增强器：始终装配，开关由增强器内部运行时判断
+        // （若按开关决定是否装配，则启动时关闭 → 之后在设置里打开也不生效）。
+        var enricher = new SpotifyTrackMetadataEnricher(
+            playbackService,
+            authService,
+            () => Settings.Playback.SpotifyEnhanced,
+            new SpotifyEnrichmentCache());
 
         // SMTC 为唯一播放来源；进度来自本地读取，不产生网络请求。
         // 注意：SystemMediaSessionReader 构造时会同步等待 WinRT RequestAsync()，

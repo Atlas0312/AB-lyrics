@@ -27,7 +27,10 @@ dotnet test  ABLyrics.sln
 
 | 层 | 路径 | 责任 |
 |----|------|------|
-| 播放来源抽象 | `Services/Playback/` | `IPlaybackSource` + 注册表 |
+| 播放来源抽象 | `Services/Playback/IPlaybackSource.cs` | **`SystemMediaPlaybackSource` 是唯一实现**（本地 SMTC 读取，不产生网络请求）；注册表 `PlaybackSourceRegistry` |
+| SMTC 会话读取 | `Services/Playback/SystemMediaSessionReader.cs` | WinRT `GlobalSystemMediaTransportControlsSessionManager`；`TryGetMediaPropertiesAsync` 必须 `await` |
+| Spotify 元数据增强 | `Services/Playback/SpotifyTrackMetadataEnricher.cs` | 可选增强：补精确曲目 ID / ISRC；四条件门禁 + 5s 缓存 + 2s 超时，失败静默回退 |
+| 进度审计日志 | `Services/ProgressAuditLogger.cs` | DEBUG 限定：`logs/progress-audit.jsonl` |
 | 播放协调 | `Services/PlaybackCoordinator.cs` | 轮询、字幕帧、覆盖项优先级 |
 | 歌词主服务 | `Services/Lyrics/LyricsService.cs` | 兜底链：LRCLIB → Netease → Local |
 | 歌词搜索聚合 | `Services/Lyrics/LyricsSearchService.cs` | 多候选搜索 + 启动时探活 |
@@ -58,13 +61,21 @@ dotnet test  ABLyrics.sln
 
 ### 5.1 启动
 
-`App.OnStartup` → 加载 `appsettings.json` → 注册播放源 → 构造 `PlaybackCoordinator`（注入 `LyricsSearchService` + `LyricsOverrideStore`） → 创建托盘 + AppBar → 后台 `ProbeAsync` 探活。
+`App.OnStartup` → 加载 `appsettings.json` → 注册 **SMTC 播放源**（并**无条件装配** Spotify 增强器，开关由增强器内部运行时判断） → 构造 `PlaybackCoordinator`（注入 `LyricsSearchService` + `LyricsOverrideStore`） → 创建托盘 + AppBar → 后台 `ProbeAsync` 探活。
+
+> `SystemMediaSessionReader` 构造时会同步等待 WinRT `RequestAsync()`，**必须在 UI/STA 线程构造**（`OnStartup` 满足）。
 
 ### 5.2 轮询与字幕帧
 
-`PlaybackCoordinator.PollAsync` 每 800 ms 取一次 `PlaybackState`；新曲目触发 `LoadTrackAsync`，否则只更新 `UpdateLyricFrame(progressMs)`，同时触发 `ProgressMsChanged` 事件（候选选择窗口用）。
+`PlaybackCoordinator` 每 **1 s**（`PollIntervalMs = 1000`）从本地 SMTC 取一次 `PlaybackState`；同时订阅源的 `SnapshotChanged` 事件。两条路径**统一收敛到 `ApplySnapshotAsync`** 串行处理：新曲目（`Track.Id` 变）触发 `LoadTrackAsync`，否则只更新 `UpdateLyricFrame(progressMs)`，同时触发 `ProgressMsChanged` 事件（候选选择窗口用）。
+
+进度显示走 **UI 插值线程**（`TickInterpolation`，16ms）：以 SMTC 的 `LastUpdatedTime` 为起算点做 `Position + (now − LastUpdatedTime)` 精确插值；仅在播放时累加，超过 8s 未刷新则冻结在推算上限（不回退）。快照锁绝封在 `PlaybackSnapshotState`（轮询线程写 / 插值线程读）。
+
+播放器连续 **2 次** null 快照才认定断开并清空 UI（单次 null 视为瞬断，不闪屏）。
 
 ### 5.3 歌词拉取
+
+> 进度来源（SMTC）与歌词来源（LRCLIB/Netease/Local）**已完全解耦**：进度只来自本地系统媒体，与用哪个歌词源无关；Spotify API 不再参与进度，仅作可选元数据增强。
 
 `LyricsService.FetchLyricsAsync` 兜底顺序：
 
@@ -102,13 +113,20 @@ dotnet test  ABLyrics.sln
 - 新窗口 `Views/LyricsCandidatePickerWindow.xaml(.cs)` + `Views/CandidateColumnView.xaml(.cs)`
 - 托盘/AppBar/Overlay 右键菜单各加 "选择歌词版本…" 项
 
+## 7.1 SMTC 主源改造（2026-09-16 起）
+
+- `PlaybackSettings.ActiveSource` 固定 `"SystemMedia"`（旧值 `"Spotify"` 在 `PlaybackStateStore.Load/Save` 迁移）；新增 `SpotifyEnhanced`（默认 true）
+- `TrackInfo.Id` 恒为 SMTC 合成 ID（`SmtcTrackKey.Compose`，换歌检测用，稳定）；Spotify 真实 ID 移至 `TrackInfo.SpotifyId`，经 `PlaybackCoordinator.GetCurrentSpotifyId()` 暴露（「打开 Spotify 曲目」与调试 dump 用）
+- `SpotifyPlaybackSource` 已退出 source 角色（保留文件作回滚参考）
+
 ## 8. 常见任务入口
 
 | 任务 | 路径 | 备注 |
 |------|------|------|
 | 改歌词主服务兜底链 | `Services/Lyrics/LyricsService.cs` | `FetchLyricsAsync` 顺序：覆盖项 > LRCLIB > Netease > Local |
 | 改本地歌词库路径 | `Configuration/AppSettings.cs` (`Lyrics.LocalPath`) | 默认 `%APPDATA%/ABLyrics/lyrics` |
-| 改播放源 | `Services/Playback/IPlaybackSource.cs` + `PlaybackSourceRegistry` | 新源要 `Register` 进 `App.OnStartup` |
+| 改播放进度来源 | `Services/Playback/IPlaybackSource.cs` + `SystemMediaPlaybackSource.cs` | 现为唯一实现（SMTC）；新源需实现接口并 `Register` 进 `App.OnStartup` |
+| 改 Spotify 增强 | `Services/Playback/SpotifyTrackMetadataEnricher.cs` | 开关在设置页「播放来源」；门禁：开关开 + 已登录 + AUMID 含 Spotify + 曲名一致 |
 | 改外观样式 | `Services/DisplaySettingsService.cs` + `Views/LyricsStyleApplier.cs` | 持久化在 `display-settings.json` |
 | 修改歌词候选聚合 | `Services/Lyrics/LyricsSearchService.cs` + `ILyricsSearchService` | 同步 `AvailableSources` 与 `ProbeAsync` 字典 |
 | 加新覆盖项来源类型 | `Models/LyricsCandidate.cs` (`CandidateOrigin`) + `Configuration/LyricsOverrideStore.cs` 的 `SerializeOrigin`/`DeserializeOrigin` | 三处 switch 都得加 |

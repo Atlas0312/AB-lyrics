@@ -4,6 +4,23 @@ using ABLyrics.App.Services.Spotify;
 
 namespace ABLyrics.App.Services.Playback;
 
+/// <summary>
+/// 【已退出播放来源角色，保留作回滚参考，勿再注册】
+/// <para>
+/// 自 SMTC 主源改造后，<see cref="SystemMediaPlaybackSource"/> 是唯一
+/// <see cref="IPlaybackSource"/> 实现：进度来自本地系统媒体读取，不依赖网络。
+/// 本类原以 Spotify Web API 轮询当前播放作为来源，存在两个问题：
+/// 800ms 一次的高频 API 请求、以及进度精度受 API 采样粒度限制。
+/// </para>
+/// <para>
+/// Spotify 的角色已降级为「可选元数据增强」，见
+/// <c>SpotifyTrackMetadataEnricher</c>（补充精确曲目 ID / ISRC）。
+/// </para>
+/// <para>
+/// 保留原因：万一 SMTC 路径需要回退，本实现可直接重新接入
+/// <c>PlaybackSourceRegistry</c>。若确认不再需要，可整体删除本文件。
+/// </para>
+/// </summary>
 public sealed class SpotifyPlaybackSource : IPlaybackSource
 {
     private readonly ISpotifyAuthService _authService;
